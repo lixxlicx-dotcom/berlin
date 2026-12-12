@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BERLIN // cyber-sigil</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:"Segoe UI",system-ui,sans-serif;color:#eee}
+  body{display:flex;align-items:center;justify-content:center}
+  body.nocursor{cursor:none}
+
+  #stage{position:relative;width:min(100vw,calc(100vh * 16 / 9));width:min(100vw,calc(100dvh * 16 / 9));
+    aspect-ratio:16/9;overflow:hidden;background:#000;container-type:size;touch-action:none;user-select:none}
+  body.full #stage{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto}
+  #stage canvas{display:block;width:100%!important;height:100%!important}
+
+  .star{position:absolute;pointer-events:none;transform:translate(-50%,-50%);opacity:0;
+    filter:drop-shadow(0 0 3px rgba(255,255,255,.45))}
+
+  #endTitle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;
+    font-family:"Cinzel","Times New Roman",serif;font-weight:400;font-size:5cqw;letter-spacing:1.1em;padding-left:1.1em;
+    color:#e9e9ef;text-shadow:0 0 12px rgba(255,26,26,.9),0 0 34px rgba(153,0,0,.8)}
+
+  #panel{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;
+    width:min(94vw,640px);padding:12px;border-radius:18px;
+    background:linear-gradient(160deg,rgba(40,10,14,.55),rgba(5,5,8,.62));
+    border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 40px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12);
+    backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+    transition:opacity .35s,transform .35s}
+  #panel.hidden{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(14px)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  button,.filebtn{font:600 11px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2f2f5;cursor:pointer;
+    padding:10px 13px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06)}
+  button:hover,.filebtn:hover{background:rgba(255,26,26,.28);border-color:rgba(255,90,90,.6)}
+  #track{height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin:0 4px 6px;position:relative;overflow:hidden}
+  #bar{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,#990000,#ff1a1a,#fff)}
+  #info{display:flex;justify-content:space-between;font:11px ui-monospace,monospace;opacity:.65;margin:0 4px 10px}
+
+  #toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:40;max-width:92vw;padding:10px 14px;border-radius:10px;
+    background:rgba(20,4,6,.88);border:1px solid rgba(255,60,60,.4);font-size:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .3s}
+  #toast.show{opacity:1}
+
+  #loader{position:fixed;inset:0;z-index:30;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .5s;text-align:center;padding:20px}
+  #loader.done{opacity:0;pointer-events:none}
+  #pct{font:200 46px/1 ui-monospace,monospace;letter-spacing:.08em}
+  #lbar{width:min(260px,60vw);height:1px;background:#2a0a0c}
+  #lfill{height:100%;width:0;background:#ff1a1a;box-shadow:0 0 10px #ff1a1a}
+  #lmsg{font-size:11px;letter-spacing:.3em;text-transform:uppercase;opacity:.6;max-width:520px;line-height:1.8}
+  #fallback{display:none}
+  input[type=file]{display:none}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="stage">
+  <div id="endTitle">BERLIN</div>
+</div>
+
+<div id="panel" class="hidden">
+  <div id="track"><div id="bar"></div></div>
+  <div id="info"><span id="phase">INTRO</span><span id="time">00.0 / 11.0</span></div>
+  <div class="row">
+    <button id="bReplay">Replay 11s</button>
+    <button id="bPause">Pause</button>
+    <button id="bMode">Mode: 11s</button>
+    <button id="bMusic">Play Musik</button>
+    <button id="bFull">16:9 / Full</button>
+    <button id="bHide">Hide UI</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<div id="loader">
+  <div id="pct">0%</div>
+  <div id="lbar"><div id="lfill"></div></div>
+  <div id="lmsg">Memuat berlin.glb</div>
+  <label class="filebtn" id="fallback">Pilih file berlin.glb<input type="file" id="glbFile" accept=".glb"></label>
+</div>
+
+<audio id="audio" src="./music.mp3" loop preload="auto"></audio>
+<input type="file" id="musicFile" accept="audio/*">
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+/* ============ PENGATURAN CEPAT ============ */
+const CONFIG = {
+  textWidth: 0.72,      // lebar tulisan terhadap lebar frame (sesuai video referensi)
+  bottomBleed: 0.03,    // bagian pergelangan yang terpotong di bawah frame
+  topLimit: 0.85,       // batas atas objek (0 = dasar frame, 1 = puncak)
+  offsetY: 0,           // geser manual naik (+) / turun (-)
+  swayPeriod: 5.6,      // detik per satu ayunan penuh
+  exposure: 1.0,        // kecerahan keseluruhan
+  cloudDensity: 1.0,    // ketebalan awan
+  flare: 1.0,           // kekuatan sinar matahari & lens glare
+  rLetterX: 0.42,       // posisi huruf R dari tepi kiri tulisan (0..1)
+  // paksa jenis material jika deteksi otomatis salah, mis. { 'Material.001': 'skin' }
+  // jenis: 'skin' | 'chrome' | 'red' | 'asli'
+  materials: {},
+  rotY: 0,              // arah hadap model; 0 = tulisan terbaca normal
+};
+const DURATION = 11;
+const FOV = 30, CAM_Z = 10;
+const VIEW_H = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+const PIVOT_Y = -VIEW_H / 2;
+
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const range = (t, a, b) => clamp01((t - a) / (b - a));
+const smooth = v => v * v * (3 - 2 * v);
+const easeOutCubic = v => 1 - Math.pow(1 - v, 3);
+const easeInOut = v => v < .5 ? 4*v*v*v : 1 - Math.pow(-2*v + 2, 3) / 2;
+const lerp = THREE.MathUtils.lerp;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+let toastTimer;
+function toast(msg, ms = 3500){
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+/* ============ RENDERER ============ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = CONFIG.exposure;
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(FOV, 16/9, 0.1, 100);
+camera.position.set(0, 0, CAM_Z);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+function studioEnvironment(){
+  const room = new THREE.Scene();
+  room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.006, 0.007), side: THREE.BackSide })));
+  const panel = (w, h, pos, rgb) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
+    m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
+  };
+  panel(16, 1.1, [0, 7, 6],    [5, 4.8, 4.6]);    // strip atas
+  panel(1.2, 11, [-9, 1, 4],   [3, 3, 3.3]);      // strip kiri
+  panel(0.7, 9,  [8, 2, 6],    [4, 3.4, 3]);      // strip kanan
+  panel(14, 3,   [0, -1, 10],  [0.22, 0.2, 0.22]);// pantulan depan redup
+  panel(18, 2.5, [0, -7, 3],   [1.6, 0.05, 0.03]);// lantai merah
+  panel(5, 8,    [9, 0, -4],   [2.2, 0.02, 0.02]);
+  panel(5, 8,    [-9, 0, -4],  [1.4, 0.01, 0.01]);
+  return pmrem.fromScene(room, 0.015).texture;
+}
+const envTex = studioEnvironment();
+scene.environment = envTex;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.rotateSpeed = 0.45;
+controls.enablePan = false;
+controls.enableZoom = false;
+controls.minPolarAngle = Math.PI * 0.35;
+controls.maxPolarAngle = Math.PI * 0.65;
+controls.saveState();
+
+/* ============ LAMPU ============ */
+// Directional light: kekuatannya tidak tergantung ukuran model
+const hemi = new THREE.HemisphereLight('#ffe6e0', '#500306', 0.35);
+const key  = new THREE.DirectionalLight('#fff0e8', 1.7); key.position.set(-4, 2.5, 5);
+const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.6); rimRight.position.set(5, 1, -3);
+const rimLeft  = new THREE.DirectionalLight('#990000', 2.2); rimLeft.position.set(-5, 0.5, -3);
+const under    = new THREE.DirectionalLight('#ff1a1a', 0.7); under.position.set(0, -5, 1);
+const sun      = new THREE.DirectionalLight('#ffd9b8', 1.0); sun.position.set(5, 6, 3);
+scene.add(hemi, key, rimRight, rimLeft, under, sun);
+
+/* ============ LATAR + KABUT ============ */
+const quadGeo = new THREE.PlaneGeometry(2, 2);
+const quadVert = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const noiseGLSL = `
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+  float noise(vec2 p){
+    vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+  }
+  float fbm(vec2 p){ float v = 0.0, a = 0.5; for(int i=0;i<5;i++){ v += a*noise(p); p = p*2.03 + 11.7; a *= 0.5; } return v; }
+`;
+const shared = {
+  uTime:{value:0}, uLevel:{value:0}, uEclipse:{value:0}, uBass:{value:0},
+  uPulse:{value:0}, uSway:{value:0}, uAspect:{value:16/9}, uWarm:{value:0}
+};
+
+const bgMat = new THREE.ShaderMaterial({
+  uniforms: shared, vertexShader: quadVert, depthTest: false, depthWrite: false,
+  fragmentShader: `
+    uniform float uTime,uLevel,uEclipse,uBass,uPulse,uSway,uAspect,uWarm; varying vec2 vUv;
+    ${noiseGLSL}
+    void main(){
+      vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
+      float y = vUv.y;
+      float smoke = fbm(vec2(p.x*1.8 + uSway*0.05 - uTime*0.02, y*2.4 - uTime*0.035));
+      // fase gelap: hitam di atas, pendar merah di tengah-bawah
+      vec2 c = vec2(sin(uTime*0.27)*0.07 - 0.02, 0.13);
+      vec2 e = (p - c) / vec2(0.46, 0.36);
+      float g = exp(-dot(e, e));
+      vec3 dark = vec3(0.028,0.003,0.007) + vec3(0.80,0.06,0.02)*g;
+      dark += vec3(0.16,0.03,0.07)*exp(-dot((p-vec2(-0.45,0.45))*2.6, (p-vec2(-0.45,0.45))*2.6));
+      // fase mekar: merah menyala, putih kemerahan di bawah
+      vec3 bright = mix(vec3(0.95,0.60,0.55), vec3(0.96,0.27,0.19), smoothstep(0.02,0.24,y));
+      bright = mix(bright, vec3(0.74,0.05,0.01), smoothstep(0.2,0.55,y));
+      bright = mix(bright, vec3(0.38,0.012,0.0), smoothstep(0.55,1.0,y));
+      bright *= 1.0 - 0.45*smoothstep(0.3,0.95,abs(p.x - c.x*0.5));
+      vec3 col = mix(dark, bright, uWarm);
+      col *= 0.86 + smoke*0.3;
+      col *= uLevel * (1.0 + uBass*0.25 + uPulse*0.3);
+      // crimson eclipse: meredup dari pinggir ke tengah
+      float radius = mix(1.7, 0.0, uEclipse);
+      float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
+      col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
+      gl_FragColor = vec4(pow(max(col, 0.0), vec3(2.2)), 1.0);
+    }`
+});
+const bg = new THREE.Mesh(quadGeo, bgMat);
+bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
+
+/* ---- Awan: 4 lapis soft particle ---- */
+function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
+function puffTexture(seed){
+  const R = seeded(seed), S = 256;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 90; i++){
+    const a = R()*Math.PI*2, d = Math.sqrt(R());
+    const r = 10 + R()*30;
+    const x = S/2 + Math.cos(a)*d*78, y = S/2 + Math.sin(a)*d*48;
+    const shade = Math.round(255 - (y/S)*150 - R()*40);        // atas terang, bawah teduh
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, `rgba(${shade},${shade},${shade},0.5)`);
+    grd.addColorStop(0.6, `rgba(${shade},${shade},${shade},0.22)`);
+    grd.addColorStop(1, `rgba(${shade},${shade},${shade},0)`);
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI*2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const puffs = [puffTexture(11), puffTexture(97), puffTexture(511), puffTexture(2029)];
+// z = kedalaman, y = tinggi pusat (fraksi frame), size = lebar puff (fraksi tinggi frame)
+const CLOUD_LAYERS = [
+  { z:-3.0, y:0.12,   size:0.42, n:14, a:0.60, speed: 0.10, sway:0.10, dark:[0.55,0.30,0.32], warm:[1.10,0.68,0.64] },
+  { z:-1.4, y:0.055,  size:0.32, n:14, a:0.80, speed:-0.15, sway:0.20, dark:[0.72,0.56,0.57], warm:[1.22,0.92,0.90] },
+  { z: 1.6, y:0.000,  size:0.25, n:15, a:0.92, speed: 0.22, sway:0.32, dark:[0.84,0.77,0.77], warm:[1.30,1.08,1.06] },
+  { z: 2.5, y:-0.040, size:0.28, n:12, a:0.95, speed:-0.30, sway:0.46, dark:[0.92,0.87,0.87], warm:[1.36,1.18,1.16] },
+];
+const cloudRand = seeded(4242);
+CLOUD_LAYERS.forEach((L, li) => {
+  const halfH = (CAM_Z - L.z) * Math.tan(THREE.MathUtils.degToRad(FOV/2));
+  L.halfH = halfH; L.halfW = halfH * 16/9;
+  L.items = Array.from({ length: L.n }, (_, i) => {
+    const mat = new THREE.MeshBasicMaterial({ map: puffs[(i + li) % puffs.length], transparent: true, depthWrite: false });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    m.renderOrder = L.z < 0 ? 1 + li : 10 + li;
+    scene.add(m);
+    return { m, u: (i + cloudRand()*0.7) / L.n, dy: (cloudRand()-0.5)*0.11,
+             k: 0.6 + cloudRand()*0.9, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
+  });
+});
+function updateClouds(t, s, level, warm, eclipse, sink){
+  const wide = Math.max(1, shared.uAspect.value / (16/9));
+  const vis = smooth(clamp01(level*1.6)) * (1 - smooth(range(eclipse, 0.35, 0.95)));
+  CLOUD_LAYERS.forEach(L => {
+    const span = L.halfW * 1.3 * wide;
+    L.items.forEach(c => {
+      const u = ((c.u + t * L.speed / (span*2)) % 1 + 1) % 1;       // bergulir terus
+      const edge = smooth(clamp01(Math.min(u, 1-u) / 0.09));
+      const size = L.size * L.halfH * 2 * c.k * (1 + 0.09*Math.sin(t*0.7 + c.ph));
+      const rise = (L.y + c.dy + 0.018*Math.sin(t*0.9 + c.ph*2) + sink*0.07) * L.halfH * 2;
+      c.m.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);   // parallax berlawanan
+      c.m.scale.set(size*1.35*c.flip, size, 1);
+      c.m.rotation.z = 0.22*Math.sin(t*0.33 + c.ph);                          // gulungan awan
+      c.m.material.opacity = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
+      const l = 0.35 + 0.65*level;
+      c.m.material.color.setRGB(
+        lerp(L.dark[0], L.warm[0], warm)*l, lerp(L.dark[1], L.warm[1], warm)*l, lerp(L.dark[2], L.warm[2], warm)*l,
+        THREE.SRGBColorSpace);
+    });
+  });
+}
+
+/* ============ POST PROCESSING ============ */
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.22, 0.4, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grain = new ShaderPass({
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, uSway:{value:0},
+              uFlare:{value:0}, uAspect: shared.uAspect },
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime,uFade,uSway,uFlare,uAspect; varying vec2 vUv;
+    vec3 screenAdd(vec3 b, vec3 l){ return 1.0 - (1.0 - b)*(1.0 - clamp(l, 0.0, 1.0)); }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
+      // sinar matahari dari pojok kanan atas, menyapu mengikuti ayunan
+      vec2 src = vec2(uAspect*0.47 + uSway*0.07, 1.06);
+      vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
+      float rays = pow(0.5 + 0.5*sin(a*23.0 + uSway*2.2 + uTime*0.35), 5.0)
+                 + 0.7*pow(0.5 + 0.5*sin(a*41.0 - uTime*0.5 + 2.0), 9.0);
+      vec3 light = vec3(1.0,0.72,0.60) * (rays*0.22*exp(-r*1.5) + exp(-r*r*14.0)*0.55);
+      // garis anamorphic tipis
+      light += vec3(0.85,0.30,0.30) * 0.11 * exp(-pow((vUv.y-0.50)*70.0, 2.0)) * (0.6 + 0.4*sin(p.x*2.0 + uTime*0.6));
+      light += vec3(0.95,0.35,0.28) * 0.09 * exp(-pow((vUv.y-0.35)*95.0, 2.0)) * smoothstep(-0.2,0.8,p.x + uSway*0.2);
+      // busur pelangi lensa di sisi kiri
+      float ring = (length(p - vec2(0.12 + uSway*0.03, 0.45)) - 0.95) * 24.0;
+      vec3 rainbow = vec3(exp(-pow(ring-0.8,2.0)), exp(-pow(ring,2.0)), exp(-pow(ring+0.8,2.0)));
+      light += rainbow * 0.13 * smoothstep(-0.3,-0.75,p.x);
+      c = screenAdd(c, light * uFlare);
+      float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
+      c += (g - 0.5) * 0.04;
+      vec2 v = vUv - 0.5;
+      c *= 1.0 - smoothstep(0.36, 0.78, length(v)) * 0.6 * smoothstep(-0.45, 0.0, v.y);
+      gl_FragColor = vec4(c * uFade, 1.0);
+    }`
+});
+composer.addPass(grain);
+
+/* ============ BINTANG 4 SUDUT ============ */
+const starSpec = [ [14,10,7.4,0.0], [78.5,9.5,3.4,1.7], [86,65,9.2,3.1] ]; // x%, y%, lebar cqw, fase
+const stars = starSpec.map(([x, y, size, ph], i) => {
+  const el = document.createElement('div');
+  el.className = 'star';
+  el.style.cssText = `left:${x}%;top:${y}%;width:${size}cqw;height:${size*1.25}cqw`;
+  el.innerHTML = `<svg viewBox="-50 -62 100 124" width="100%" height="100%" overflow="visible">
+    <defs><linearGradient id="sg${i}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d8d8e0"/><stop offset=".45" stop-color="#77777f"/>
+      <stop offset=".5" stop-color="#050506"/><stop offset="1" stop-color="#26262c"/></linearGradient></defs>
+    <path d="M-3-62C-1-22 9-6 50-2C11 3 4 18 3 62C-3 22-10 7-50 3C-12-3-5-18-3-62Z" fill="url(#sg${i})" stroke="#f4f4ff" stroke-width="1.1"/>
+    <path d="M-3-62L0 0L-50 3C-12-3-5-18-3-62Z" fill="#fff" opacity=".35"/></svg>`;
+  stage.appendChild(el);
+  return { el, ph };
+});
+
+/* ============ GROUP UTAMA ============ */
+const rig = new THREE.Group();        // group utama (ayunan, naik, tenggelam)
+rig.position.y = PIVOT_Y;             // pivot di pergelangan
+scene.add(rig);
+const fitGroup = new THREE.Group();   // skala + posisi komposisi
+rig.add(fitGroup);
+
+const fx = { uBody:{value:1}, uRim:{value:1} };
+let model = null;
+const styled = [];   // { m, kind, env }
+
+function patchMaterial(m, rim){
+  const strength = { value: rim };
+  m.onBeforeCompile = shader => {
+    shader.uniforms.uBody = fx.uBody;
+    shader.uniforms.uRim = fx.uRim;
+    shader.uniforms.uRimK = strength;
+    shader.fragmentShader = 'uniform float uBody;\nuniform float uRim;\nuniform float uRimK;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float fres = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0);
+       outgoingLight = outgoingLight * uBody + vec3(0.75, 0.006, 0.006) * fres * uRim * uRimK;
+       #include <opaque_fragment>`
+    );
+  };
+  m.customProgramCacheKey = () => 'berlin-rim';
+  m.needsUpdate = true;
+}
+
+/* warna rata-rata material (tekstur x warna), dalam sRGB */
+function averageColor(m){
+  const c = m.color.clone().convertLinearToSRGB();
+  const img = m.map?.image;
+  if (img){
+    try {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 32, 32);
+      const d = g.getImageData(0, 0, 32, 32).data;
+      let r = 0, gg = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4){
+        if (d[i+3] < 128 || d[i] + d[i+1] + d[i+2] < 30) continue;
+        r += d[i]; gg += d[i+1]; b += d[i+2]; n++;
+      }
+      if (n){ c.r *= r/n/255; c.g *= gg/n/255; c.b *= b/n/255; }
+    } catch {}
+  }
+  return c;
+}
+
+function classify(m){
+  if (CONFIG.materials[m.name]) return CONFIG.materials[m.name];
+  const n = m.name.toLowerCase();
+  if (/skin|hand|arm|finger|flesh|nail|kulit|tangan/.test(n)) return 'skin';
+  if (/bracelet|snake|bead|gelang|manik/.test(n)) return 'asli';
+  if (/chrome|silver|steel|krom|ring|cincin|metal/.test(n)) return 'chrome';
+  const c = averageColor(m), hsl = c.getHSL({}, THREE.SRGBColorSpace);
+  const hsv = c.getHex(THREE.SRGBColorSpace);
+  const r = (hsv >> 16 & 255)/255, g = (hsv >> 8 & 255)/255, b = (hsv & 255)/255;
+  if (r > 0.35 && g < r*0.3 && b < r*0.3) return 'red';
+  if (r > 0.3 && r > g && g >= b*0.95 && g/r > 0.45 && g/r < 0.9 && b/r > 0.3 && hsl.h < 0.13) return 'skin';
+  if (m.metalness >= 0.5) return 'chrome';
+  return 'asli';
+}
+
+function setupMaterials(root){
+  const mats = new Set();
+  root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m)); });
+  styled.length = 0;
+  mats.forEach(m => {
+    if (!m.isMeshStandardMaterial) return;
+    const kind = classify(m);
+    let env = 0.8, rim = 0.5;
+    if (kind === 'skin'){
+      m.metalness = 0; m.roughness = 0.62; m.metalnessMap = null; m.roughnessMap = null;
+      if (m.emissive) m.emissive.set(0x000000);
+      if (m.isMeshPhysicalMaterial){ m.clearcoat = 0; m.sheen = 0; m.specularIntensity = 0.35; }
+      env = 0.18; rim = 0.55;
+    } else if (kind === 'chrome'){
+      m.metalness = 1; m.roughness = 0.07; m.metalnessMap = null; m.roughnessMap = null;
+      const c = averageColor(m);
+      if (c.r + c.g + c.b < 1.2){ m.map = null; m.color.set('#8b8b93'); }  // hitam-perak
+      env = 1.25; rim = 0.45;
+    } else if (kind === 'red'){
+      m.metalness = 0.75; m.roughness = 0.16; m.metalnessMap = null;
+      env = 1.4; rim = 0.8;
+    } else {
+      m.roughness = Math.max(m.roughness, 0.25); env = 0.6;
+    }
+    m.envMap = envTex; m.envMapIntensity = env;   // diatur per material
+    patchMaterial(m, rim);
+    styled.push({ m, kind, env });
+  });
+  console.table(styled.map(x => ({ material: x.m.name, jenis: x.kind })));
+}
+
+function sampleVertices(root, max = 6000){
+  root.updateMatrixWorld(true);
+  const meshes = []; let total = 0;
+  root.traverse(o => { if (o.isMesh){ meshes.push(o); total += o.geometry.attributes.position.count; } });
+  const step = Math.max(1, Math.floor(total / max)), pts = [];
+  meshes.forEach(m => {
+    const n = m.geometry.attributes.position.count;
+    for (let i = 0; i < n; i += step)
+      pts.push(m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
+  });
+  return pts;
+}
+
+/* Skala & posisi dihitung dari proyeksi kamera, jadi ukuran asli .glb tidak berpengaruh */
+function fitModel(){
+  rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
+  fitGroup.position.set(0, 0, 0); fitGroup.scale.setScalar(1);
+
+  const box = new THREE.Box3().setFromPoints(sampleVertices(model));
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  model.position.sub(center);
+  const pts = sampleVertices(model);   // koordinat terpusat
+
+  const cam = new THREE.PerspectiveCamera(FOV, 16/9, 0.1, 100);
+  cam.position.set(0, 0, CAM_Z); cam.updateMatrixWorld();
+  let s = (VIEW_H * 16/9 * CONFIG.textWidth) / size.x, y = 0;
+  const v = new THREE.Vector3();
+  const measure = () => {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const p of pts){
+      v.copy(p).multiplyScalar(s); v.y += y; v.project(cam);
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+    return { x0, x1, y0, y1 };
+  };
+  for (let i = 0; i < 12; i++){
+    let b = measure();
+    s *= (CONFIG.textWidth * 2) / (b.x1 - b.x0);
+    b = measure();
+    y += (-1 - CONFIG.bottomBleed * 2 - b.y0) * VIEW_H / 2;   // pergelangan menempel di bawah
+    b = measure();
+    const top = -1 + CONFIG.topLimit * 2;
+    if (b.y1 > top) y -= (b.y1 - top) * VIEW_H / 2;           // jaga BERLIN tetap utuh
+  }
+  fitGroup.scale.setScalar(s);
+  fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
+  rig.updateMatrixWorld(true);
+}
+
+/* ============ DARAH 3D: menetes dari R ke ujung jari, lalu mengalir di permukaan tangan ============ */
+const bloodMat = new THREE.MeshPhysicalMaterial({
+  color: '#b00505', emissive: '#2a0000', envMap: envTex, roughness: 0.05, metalness: 0.1,
+  clearcoat: 1, clearcoatRoughness: 0.03, transmission: 0.25, ior: 1.4, thickness: 0.15
+});
+const dropGeo = (() => {   // tetesan bulat memanjang
+  const p = [];
+  for (let i = 0; i <= 10; i++){ const a = -Math.PI/2 + (i/10)*Math.PI/2; p.push(new THREE.Vector2(Math.max(0, Math.cos(a)), Math.sin(a))); }
+  for (let i = 1; i <= 12; i++){ const u = i/12; p.push(new THREE.Vector2(Math.max(0, Math.pow(Math.cos(u*Math.PI/2), 1.7)), u*2.1)); }
+  return new THREE.LatheGeometry(p, 20);
+})();
+const ballGeo = new THREE.SphereGeometry(1, 20, 16);
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
+let flow = null;
+
+/* Indeks segitiga pada grid x-y: cepat mencari permukaan terdepan di titik (x, y) */
+function surfaceIndex(meshes){
+  const tris = [], verts = [];
+  meshes.forEach(m => {
+    const g = m.geometry, n = g.index ? g.index.count : g.attributes.position.count;
+    const cache = Array.from({ length: g.attributes.position.count }, (_, i) =>
+      m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
+    cache.forEach(v => verts.push(v));
+    for (let i = 0; i < n; i += 3)
+      tris.push([0,1,2].map(k => cache[g.index ? g.index.getX(i+k) : i+k]));
+  });
+  const box = new THREE.Box3().setFromPoints(verts);
+  const N = 96, cw = (box.max.x - box.min.x)/N || 1, ch = (box.max.y - box.min.y)/N || 1;
+  const cx = x => Math.min(N-1, Math.max(0, Math.floor((x - box.min.x)/cw)));
+  const cy = y => Math.min(N-1, Math.max(0, Math.floor((y - box.min.y)/ch)));
+  const cells = new Map();
+  tris.forEach(t => {
+    const [a,b,c] = t;
+    for (let i = cx(Math.min(a.x,b.x,c.x)); i <= cx(Math.max(a.x,b.x,c.x)); i++)
+      for (let j = cy(Math.min(a.y,b.y,c.y)); j <= cy(Math.max(a.y,b.y,c.y)); j++){
+        const k = i*N + j;
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push(t);
+      }
+  });
+  function at(x, y){
+    let best = null;
+    for (const [a,b,c] of cells.get(cx(x)*N + cy(y)) || []){
+      const d = (b.y-c.y)*(a.x-c.x) + (c.x-b.x)*(a.y-c.y);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((b.y-c.y)*(x-c.x) + (c.x-b.x)*(y-c.y)) / d;
+      const v = ((c.y-a.y)*(x-c.x) + (a.x-c.x)*(y-c.y)) / d;
+      if (u < -1e-4 || v < -1e-4 || u+v > 1.0001) continue;
+      const z = u*a.z + v*b.z + (1-u-v)*c.z;
+      if (!best || z > best.p.z) best = { z, p: new THREE.Vector3(x, y, z), a, b, c };
+    }
+    if (!best) return null;
+    const n = new THREE.Vector3().subVectors(best.b, best.a).cross(new THREE.Vector3().subVectors(best.c, best.a)).normalize();
+    if (n.z < 0) n.negate();
+    return { p: best.p, n };
+  }
+  return { at, verts, box };
+}
+
+/* Jalur yang menempel pada kontur tangan, dari titik awal turun ke pergelangan */
+function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
+  const pts = [start];
+  let x = start.p.x, z = start.p.z, miss = 0;
+  for (let y = start.p.y - step; y > yEnd; y -= step){
+    const prog = (start.p.y - y) / Math.max(1e-6, start.p.y - yEnd);
+    const goal = goalX(prog) + Math.sin(prog*17 + phase) * wobble;
+    let best = null, cost = 1e9;
+    for (const reach of [3, 9]){
+      for (let k = -reach; k <= reach; k++){
+        const hx = x + k*step*0.55, hit = surf.at(hx, y);
+        if (!hit || Math.abs(hit.p.z - z) > maxJump) continue;
+        const c = Math.abs(hit.p.z - z)*1.5 + Math.abs(hx - goal) + Math.abs(k)*step*0.12;
+        if (c < cost){ cost = c; best = hit; }
+      }
+      if (best) break;
+    }
+    if (!best){ if (++miss > 6) break; continue; }
+    miss = 0; x = best.p.x; z = best.p.z; pts.push(best);
+  }
+  return pts;
+}
+
+function makeStream(pts, r0, phase, start, dur){
+  if (pts.length < 4) return null;
+  for (let pass = 0; pass < 3; pass++)     // haluskan jalur
+    for (let i = 1; i < pts.length - 1; i++){
+      pts[i].p.x = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
+      pts[i].p.z = Math.max(pts[i].p.z, (pts[i-1].p.z + 2*pts[i].p.z + pts[i+1].p.z) / 4);
+    }
+  const curve = new THREE.CatmullRomCurve3(pts.map(q => q.p.clone().addScaledVector(q.n, r0*0.4)));
+  const seg = Math.min(300, pts.length*3), radial = 10;
+  const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
+  const pos = geo.attributes.position, v = new THREE.Vector3(), center = new THREE.Vector3();
+  const radiusAt = u => r0 * (1.1 - 0.4*u) * (1 + 0.24*Math.sin(u*29 + phase) + 0.12*Math.sin(u*71 + phase*3));
+  for (let j = 0; j <= seg; j++){
+    const u = j/seg, n = pts[Math.round(u*(pts.length-1))].n;
+    curve.getPointAt(u, center);
+    for (let i = 0; i <= radial; i++){
+      const k = j*(radial+1) + i;
+      v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(radiusAt(u));
+      v.addScaledVector(n, -v.dot(n)*0.45).add(center);     // pipih seperti cairan di kulit
+      pos.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, bloodMat);
+  const head = new THREE.Mesh(ballGeo, bloodMat);
+  mesh.frustumCulled = false;
+  return { curve, mesh, head, seg, radial, radiusAt, start, dur, p: 0 };
+}
+
+/* srcLocal / tipLocal (opsional) = titik kalibrasi manual dalam koordinat rig */
+function buildFlow(srcLocal, tipLocal){
+  const savedPos = rig.position.clone(), savedRot = rig.rotation.clone();
+  rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true);
+  if (flow) rig.remove(flow.group);
+  flow = null;
+
+  const all = []; model.traverse(o => { if (o.isMesh) all.push(o); });
+  const skinMats = new Set(styled.filter(x => x.kind === 'skin').map(x => x.m));
+  const skin = all.filter(o => [].concat(o.material).some(m => skinMats.has(m)));
+  const surf = surfaceIndex(skin.length ? skin : all);
+  const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
+  const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
+  const r0 = w*0.0052, step = h*0.011;
+
+  const auto = autoAnchor().pos;
+  let source = srcLocal ? rig.localToWorld(srcLocal.clone()) : rig.localToWorld(auto);
+  let tip = null;
+  if (tipLocal){
+    const q = rig.localToWorld(tipLocal.clone());
+    tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
+  } else if (skin.length){              // ujung jari = titik kulit tertinggi
+    const top = surf.verts.reduce((a, b) => b.y > a.y ? b : a);
+    for (let k = 1; k <= 6 && !tip; k++) tip = surf.at(top.x, top.y - step*0.5*k);
+  }
+  if (!tip)
+    for (let y = source.y; y > source.y - h*0.25 && !tip; y -= step*0.5)
+      for (const dx of [0, -0.01, 0.01, -0.025, 0.025]){ tip = surf.at(source.x + dx*w, y); if (tip) break; }
+  if (!tip){ toast('Ujung jari tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
+
+  if (!srcLocal){
+    if (Math.abs(source.x - tip.p.x) > w*0.05) source.x = tip.p.x;
+    source.y = Math.max(source.y, tip.p.y + h*0.04);
+    source.z = tip.p.z + r0*1.5;
+  }
+
+  // pusat pergelangan: rata-rata bagian terbawah kulit
+  const low = surf.verts.filter(v => v.y < surf.box.min.y + (surf.box.max.y - surf.box.min.y)*0.15);
+  const wristX = skin.length && low.length ? low.reduce((a, v) => a + v.x, 0)/low.length : tip.p.x;
+  const yEnd = full.min.y + h*0.015;
+  const goal = (side) => prog => lerp(tip.p.x, wristX + side*w*0.022, smooth(clamp01((prog - 0.35)/0.55))) + side*w*0.006*clamp01(prog*3);
+  const main = walkSurface(surf, tip, goal(0), yEnd, step, h*0.045, w*0.003, 0);
+  const branch = (from, side, phase) => walkSurface(surf, main[Math.floor(main.length*from)], goal(side), yEnd, step, h*0.045, w*0.004, phase);
+
+  const group = new THREE.Group();
+  rig.add(group);
+  const streams = [
+    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.65, 5.2),
+    makeStream(branch(0.14, -1, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.72, 2, 4.0, 4.6),
+    makeStream(branch(0.30, 1, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.6, 4, 5.5, 3.3),
+  ].filter(Boolean);
+
+  // semua koordinat dibuat saat rig diam = dipindah ke ruang lokal rig
+  const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
+  streams.forEach(s => {
+    s.mesh.geometry.applyMatrix4(toLocal);
+    s.curve.points.forEach(p => p.applyMatrix4(toLocal));
+    s.curve.updateArcLengths();
+    group.add(s.mesh, s.head);
+  });
+  const src = source.clone().applyMatrix4(toLocal);
+  const end = tip.p.clone().addScaledVector(tip.n, r0).applyMatrix4(toLocal);
+
+  const add = geo => { const m = new THREE.Mesh(geo, bloodMat); m.visible = false; group.add(m); return m; };
+  const bud = add(ballGeo), splash = add(ballGeo);
+  bud.position.copy(src);
+  splash.position.copy(end);
+  splash.quaternion.setFromUnitVectors(FWD, tip.n);
+  flow = { group, streams, src, end, r0, bud, splash, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
+           falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
+           beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo), s: null, u: 0, v: 0, k: 1 })) };
+
+  rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
+}
+
+function resetFlow(){
+  if (!flow) return;
+  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0 });
+  [...flow.falls, ...flow.beads].forEach(d => d.m.visible = false);
+}
+
+function spawnFall(k = 1){
+  const d = flow.falls.find(d => !d.m.visible);
+  if (d){ d.u = 0; d.k = k; d.m.visible = true; d.m.position.copy(flow.src); }
+}
+function spawnBead(){
+  const live = flow.streams.filter(s => s.p > 0.08);
+  const d = flow.beads.find(d => !d.m.visible);
+  if (!d || !live.length) return;
+  d.s = live[Math.floor(Math.random()*live.length)];
+  d.u = 0; d.v = rand(0.2, 0.42); d.k = rand(1.05, 1.5); d.m.visible = true;
+}
+
+function burst(n = 14){
+  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 9.4)) return;
+  flow.queue = Math.min(12, flow.queue + Math.ceil(n/3));
+}
+
+const tan = new THREE.Vector3();
+function updateBlood(dt, dripping, t){
+  if (!flow) return;
+  const { r0, bud, splash } = flow;
+  flow.streams.forEach(s => {
+    const q = range(t, s.start, s.start + s.dur);
+    s.p = 1 - Math.pow(1 - q, 1.4);
+    const n = Math.floor(s.p * s.seg);
+    s.mesh.geometry.setDrawRange(0, n * s.radial * 6);
+    s.mesh.visible = s.head.visible = n > 0;
+    if (!n) return;
+    const u = n / s.seg, r = s.radiusAt(u);
+    s.curve.getPointAt(u, s.head.position);
+    s.curve.getTangentAt(u, tan);
+    s.head.quaternion.setFromUnitVectors(UP, tan);
+    s.head.scale.set(r*1.35, r*2.1, r*0.95);
+  });
+
+  if (dripping){
+    flow.timer -= dt; flow.beadTimer -= dt;
+    if (flow.timer <= 0){
+      spawnFall(1);
+      flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.8, 1.15);
+      if (flow.queue > 0){ flow.queue--; spawnBead(); }
+    }
+    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.45, 0.85); }
+  }
+  // gumpalan yang membesar di bawah huruf R
+  const grow = 1 - clamp01(flow.timer / flow.period);
+  bud.visible = dripping;
+  bud.scale.set(r0*(0.9 + grow*0.9), r0*(0.8 + grow*1.7), r0*(0.9 + grow*0.9));
+  bud.position.copy(flow.src); bud.position.y -= r0*grow;
+
+  flow.hit = Math.max(0, flow.hit - dt*2.5);
+  flow.falls.forEach(d => {
+    if (!d.m.visible) return;
+    d.u += dt / 0.42;
+    if (d.u >= 1){ d.m.visible = false; flow.hit = 1; return; }
+    d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
+    const r = r0*1.25*d.k;
+    d.m.scale.set(r, r*(1.1 + d.u*0.9), r);
+  });
+  // genangan kecil di ujung jari
+  const wet = smooth(range(t, 2.55, 3.4));
+  splash.visible = wet > 0;
+  const sp = r0 * wet * (1 + flow.hit*0.35);
+  splash.scale.set(sp*2.1, sp*1.9, sp*0.8);
+
+  flow.beads.forEach(d => {
+    if (!d.m.visible) return;
+    d.u += dt * d.v;
+    if (d.u >= d.s.p){ d.m.visible = false; return; }
+    d.s.curve.getPointAt(d.u, d.m.position);
+    d.s.curve.getTangentAt(d.u, tan);
+    d.m.quaternion.setFromUnitVectors(UP, tan);
+    const r = d.s.radiusAt(d.u) * d.k;
+    d.m.scale.set(r, r*1.9, r*0.85);
+  });
+}
+
+/* Cari titik bawah huruf R */
+function autoAnchor(){
+  const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+  let found = null;
+  model.traverse(o => {
+    if (found || !o.isMesh || Array.isArray(o.material)) return;
+    const c = o.material.color;
+    const named = /(^|[_\s.-])(letter[_\s.-]?)?r($|[_\s.-])/i.test(o.name);
+    const red = c && c.r > 0.15 && c.g < 0.08 && c.b < 0.08;
+    if (!named && !red) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (b.max.x - b.min.x < w*0.3 && b.getCenter(tmp).y > box.min.y + h*0.55)
+      found = new THREE.Vector3((b.min.x+b.max.x)/2, b.min.y + 0.02, b.max.z);
+  });
+  const x = box.min.x + w * CONFIG.rLetterX;
+  if (!found){
+    const ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1);
+    let last = null;
+    const step = h / 90, maxLetter = w * 0.2;
+    let firstY = null;
+    for (let y = box.max.y; y > box.min.y; y -= step){
+      let hit = null;
+      for (const dx of [-0.018, 0.012]){        // dua kolom: kaki kiri & badan R
+        ray.set(tmp.set(x + dx*w, y, 20), dir);
+        hit = ray.intersectObject(model, true)[0];
+        if (hit) break;
+      }
+      if (hit){ firstY ??= y; last = hit.point.clone(); }
+      if (firstY !== null && (!hit && firstY - y > maxLetter*0.45 || firstY - y > maxLetter)) break;
+    }
+    found = last ? new THREE.Vector3(x, last.y, last.z) : new THREE.Vector3(x, box.min.y + h*0.62, box.max.z);
+  }
+  found.z += 0.06;
+  return { pos: rig.worldToLocal(found), spread: w * 0.028 };
+}
+
+/* ============ AUDIO ============ */
+const audio = $('audio');
+let actx, analyser, freq, bass = 0, audioFailed = false;
+audio.addEventListener('error', () => { audioFailed = true; });
+function initAudio(){
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = actx.createMediaElementSource(audio);
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.72;
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  src.connect(analyser); analyser.connect(actx.destination);
+}
+async function toggleMusic(){
+  if (audioFailed){ toast('music.mp3 tidak ditemukan. Pilih file audio.'); $('musicFile').click(); return; }
+  if (!audio.paused){ audio.pause(); }
+  else {
+    // Di file:// audio lokal bisa dibisukan oleh Web Audio, jadi analyser hanya lewat http(s)/blob
+    if (location.protocol !== 'file:' || audio.src.startsWith('blob:')) initAudio();
+    try { await actx?.resume(); await audio.play(); }
+    catch { toast('Audio gagal diputar. Pilih file audio.'); $('musicFile').click(); }
+  }
+}
+audio.onplay = () => $('bMusic').textContent = 'Pause Musik';
+audio.onpause = () => $('bMusic').textContent = 'Play Musik';
+$('musicFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  audioFailed = false; audio.src = URL.createObjectURL(f); toggleMusic();
+};
+function readBass(){
+  let target = 0;
+  if (analyser && !audio.paused){
+    analyser.getByteFrequencyData(freq);
+    let sum = 0; for (let i = 1; i <= 5; i++) sum += freq[i];
+    target = Math.pow(sum / 5 / 255, 2.4);
+  }
+  bass += (target - bass) * (target > bass ? 0.5 : 0.12);
+}
+
+/* ============ TIMELINE ============ */
+const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
+
+function replay(){
+  Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, pulseAt: -99 });
+  resetFlow();
+  controls.reset(); seq.dolly = 1;
+  if (!audio.paused) audio.currentTime = 0;
+  $('bPause').textContent = 'Pause';
+}
+
+function update(dt){
+  const film = seq.mode === '11s';
+  if (!seq.paused){
+    seq.t = film ? Math.min(DURATION, seq.t + dt) : seq.t + dt;
+    if (!(film && seq.t >= DURATION)) seq.clock += dt;
+  }
+  const t = seq.t, clock = seq.clock;
+  const step = seq.paused || (film && t >= DURATION) ? 0 : dt;
+
+  const intro = range(t, 0, 2.2);
+  const level = smooth(intro);
+  const sink = film ? easeInOut(range(t, 9.15, 10.85)) : 0;
+  const eclipse = film ? smooth(range(t, 9.0, 10.65)) : 0;
+  const warm = smooth(range(t, 4.6, 6.4));   // gelap -> merah mekar, seperti video
+
+  if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
+  if (film && !seq.heavy && t >= 9.0){ seq.heavy = true; burst(26); }
+  const age = t - seq.pulseAt;
+  const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
+
+  // Ayunan: satu gelombang sin untuk objek DAN kabut (parallax berlawanan arah)
+  const s = Math.sin(clock * Math.PI * 2 / CONFIG.swayPeriod);
+  rig.rotation.y = s * THREE.MathUtils.degToRad(10);
+  rig.rotation.z = -s * THREE.MathUtils.degToRad(2.5);   // + s = miring ke kanan
+  const float = Math.sin(clock * 1.25) * 0.035;
+  rig.position.y = PIVOT_Y + float - (1 - easeOutCubic(intro)) * 3.6 - sink * 4.3;
+
+  // Dolly tanpa mengganggu rotasi manual OrbitControls
+  let dolly = lerp(1.16, 1, easeOutCubic(intro));
+  if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 9, 11)));
+  camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
+  seq.dolly = dolly;
+  controls.update();
+
+  shared.uTime.value = clock;
+  shared.uSway.value = s;          // di shader: pola bergeser ke kiri saat s > 0
+  shared.uLevel.value = level;
+  shared.uEclipse.value = eclipse;
+  shared.uBass.value = bass;
+  shared.uPulse.value = pulse;
+  shared.uWarm.value = warm;
+  updateClouds(clock, s, level, warm, eclipse, sink);
+
+  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
+  const rimOut = film ? 1 - smooth(range(t, 10.35, 10.85)) : 1;
+  fx.uBody.value = body * (0.1 + 0.9*level);
+  fx.uRim.value = (0.8 + bass*0.9 + pulse*2.2 + eclipse*1.4) * level * rimOut;
+
+  const lamp = level * (1 - eclipse*0.85) * rimOut;
+  const beat = 1 + bass*0.9 + pulse*1.8;
+  rimRight.intensity = 2.6 * lamp * beat;
+  rimLeft.intensity  = 2.2 * lamp * beat;
+  under.intensity    = 0.7 * lamp * (1 + warm);
+  key.intensity  = 1.7 * level * body;
+  hemi.intensity = 0.35 * level * body;
+  // sapuan matahari: bergerak di atas objek seirama ayunan
+  sun.position.set(2.5 - s*5.5, 6, 3);
+  sun.intensity = (0.7 + 0.6*Math.max(0, Math.sin(clock*0.8))) * level * body;
+  const envK = (0.08 + 0.92*level) * body * (1 + bass*0.3);
+  styled.forEach(({ m, env }) => {
+    m.envMapIntensity = env * envK;
+    m.envMapRotation.set(0, s*0.45, s*0.12);   // kilau berjalan di krom & cincin
+  });
+
+  bloodMat.color.set('#b00505').multiplyScalar(body);
+  bloodMat.emissive.set('#2a0000').multiplyScalar(body * (1 + pulse*2));
+  bloodMat.envMapIntensity = body;
+  bloodMat.clearcoat = Math.max(0.001, body);
+
+  const dripping = t >= 2.2 && (!film || t < 9.35);
+  updateBlood(step, dripping, t);
+  if (flow) flow.group.visible = !(film && t > 10.45);
+
+  bloom.strength = 0.22 + bass*0.4 + pulse*0.3;
+  grain.uniforms.uSway.value = s;
+  grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.65*warm);
+
+  const starAlpha = smooth(range(t, 1.2, 2.6)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
+  stars.forEach(({ el, ph }) => {
+    const tw = 0.5 + 0.5*Math.sin(clock*1.9 + ph);
+    const glint = Math.pow(Math.max(0, Math.sin(clock*0.9 + ph*2)), 24);
+    el.style.opacity = starAlpha * (0.8 + 0.2*tw);
+    const spin = Math.cos(clock*1.1 + ph);                       // berputar seperti bintang 3D
+    el.style.transform = `translate(-50%,-50%) rotate(${Math.sin(clock*0.5 + ph)*10}deg) scale(${(0.9 + tw*0.1 + bass*0.4) * (0.2 + 0.8*Math.abs(spin))}, ${0.9 + tw*0.1 + bass*0.4})`;
+  });
+
+  // Judul penutup: muncul 10.25 lalu pudar habis tepat di 11.0
+  $('endTitle').style.opacity = film ? smooth(range(t, 10.2, 10.55)) * (1 - smooth(range(t, 10.65, 11))) : 0;
+  grain.uniforms.uTime.value = clock;
+  grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 10.7, 10.95)) : 1;
+
+  $('bar').style.transform = `scaleX(${film ? t / DURATION : 1})`;
+  $('time').textContent = film ? `${t.toFixed(1).padStart(4, '0')} / 11.0` : `${t.toFixed(1)}s`;
+  $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 9 ? 'SHOWCASE' : t < 11 ? 'ABYSSAL SINK' : 'SELESAI';
+}
+
+/* ============ UI ============ */
+let hideTimer, locked = false;
+function showUI(){
+  if (locked || !seq.ready) return;
+  $('panel').classList.remove('hidden'); document.body.classList.remove('nocursor');
+  clearTimeout(hideTimer); hideTimer = setTimeout(hideUI, 2000);
+}
+function hideUI(){
+  if (!locked && $('panel').matches(':hover') && matchMedia('(hover:hover)').matches) return showUI();
+  $('panel').classList.add('hidden'); document.body.classList.add('nocursor');
+}
+function lockUI(on){
+  locked = on; clearTimeout(hideTimer);
+  if (on){ hideUI(); toast('UI disembunyikan. Tekan H atau ketuk 2x untuk menampilkan.', 1500); }
+  else showUI();
+}
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse') showUI(); });
+$('panel').addEventListener('pointerdown', showUI);
+
+$('bReplay').onclick = () => { replay(); hideUI(); };
+$('bPause').onclick = () => { seq.paused = !seq.paused; $('bPause').textContent = seq.paused ? 'Lanjut' : 'Pause'; };
+$('bMode').onclick = () => {
+  seq.mode = seq.mode === '11s' ? 'loop' : '11s';
+  $('bMode').textContent = seq.mode === '11s' ? 'Mode: 11s' : 'Mode: Loop Bebas';
+  if (seq.mode === '11s') replay();
+  else if (seq.t > 9) { seq.t = 2.2; seq.pulsed = true; }
+};
+$('bMusic').onclick = toggleMusic;
+$('bFull').onclick = async () => {
+  const on = document.body.classList.toggle('full');
+  try {
+    if (on) await document.documentElement.requestFullscreen?.();
+    else if (document.fullscreenElement) await document.exitFullscreen();
+  } catch {}
+  resize();
+};
+$('bHide').onclick = () => lockUI(true);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) document.body.classList.remove('full');
+  resize();
+});
+
+/* Ketuk = ledakan darah; geser = putar kamera */
+let down = null, lastTap = 0, calibrating = false;
+renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down) return;
+  const tap = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 7 && performance.now() - down.t < 350;
+  down = null;
+  if (!tap || !seq.ready) return;
+  if (calibrating) return calibrate(e);
+  const now = performance.now();
+  if (locked && now - lastTap < 320) lockUI(false);
+  lastTap = now;
+  burst(14);
+  if (!locked) showUI();
+});
+
+/* Kalibrasi titik tetesan: tekan C lalu klik bagian bawah huruf R */
+const SAVE_KEY = 'berlin-blood-v3';
+let calibSource = null;
+function calibrate(e){
+  const r = renderer.domElement.getBoundingClientRect();
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left)/r.width*2 - 1, -(e.clientY - r.top)/r.height*2 + 1), camera);
+  const hit = ray.intersectObject(model, true)[0];
+  if (!hit) return toast('Klik tepat pada objek.');
+  const p = rig.worldToLocal(hit.point.clone()); p.z += 0.03;
+  if (!calibSource){ calibSource = p; return toast('Sekarang klik ujung jari yang menyentuh R.', 8000); }
+  buildFlow(calibSource, p);
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ s: calibSource.toArray(), t: p.toArray() })); } catch {}
+  calibSource = null; calibrating = false;
+  toast('Jalur darah disimpan. Tekan R untuk mengulang.');
+}
+
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (!seq.ready) return;
+  if (k === 'h') lockUI(!locked);
+  else if (k === 'r') replay();
+  else if (k === 'm') toggleMusic();
+  else if (k === ' '){ e.preventDefault(); $('bPause').click(); }
+  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik bagian bawah huruf R.', 8000); }
+  else if (k === 'i') toast(styled.map(x => `${x.m.name || '(tanpa nama)'} = ${x.kind}`).join('  |  '), 9000);
+  else if (k === 'x'){ try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); }
+});
+
+/* ============ RESIZE ============ */
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+  // Komposisi 16:9 selalu utuh, dasar frame tetap sejajar dasar layar
+  const a = w / h, fw = a > 16/9 ? h*16/9 : w, fh = a > 16/9 ? h : w*9/16;
+  camera.aspect = 16/9;
+  camera.setViewOffset(fw, fh, (fw - w)/2, fh - h, w, h);
+  shared.uAspect.value = a;
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+/* ============ LOADING ============ */
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/');
+const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+
+function setProgress(p){
+  $('pct').textContent = Math.round(p) + '%';
+  $('lfill').style.width = p + '%';
+}
+
+async function onModel(gltf){
+  model = gltf.scene;
+  model.rotation.y = CONFIG.rotY;
+  fitGroup.add(model);
+  setupMaterials(model);
+  fitModel();
+
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch {}
+  const vec = a => a && new THREE.Vector3().fromArray(a);
+  buildFlow(vec(saved?.s), vec(saved?.t));
+
+  try { await renderer.compileAsync(scene, camera); } catch {}
+  setProgress(100);
+  $('loader').classList.add('done');
+  seq.ready = true;
+  replay();
+}
+
+function fail(err){
+  console.error(err);
+  $('lmsg').textContent = 'berlin.glb gagal dimuat. Jalankan lewat local server, atau pilih filenya di bawah.';
+  $('fallback').style.display = 'inline-block';
+}
+
+loader.load('./berlin.glb',
+  gltf => onModel(gltf).catch(fail),
+  e => {
+    if (e.total) setProgress(Math.min(99, e.loaded / e.total * 99));
+    else $('lmsg').textContent = `Memuat berlin.glb (${(e.loaded/1048576).toFixed(1)} MB)`;
+  },
+  fail
+);
+
+$('glbFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('lmsg').textContent = 'Memproses model';
+  try { loader.parse(await f.arrayBuffer(), '', g => onModel(g).catch(fail), fail); }
+  catch (err){ fail(err); }
+};
+
+let prev = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.25, Math.max(0, (now - prev) / 1000));
+  prev = now;
+  if (!seq.ready) return;
+  readBass();
+  update(dt);
+  composer.render();
+});
+document.addEventListener('visibilitychange', () => { prev = performance.now(); });
+</script>
+</body>
+</html>
