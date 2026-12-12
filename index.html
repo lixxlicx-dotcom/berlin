@@ -774,6 +774,8 @@ function updateBlood(dt, dripping, t){
   });
 }
 
+const tmp = new THREE.Vector3();
+
 /* Cari titik bawah huruf R */
 function autoAnchor(){
   const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
@@ -1061,7 +1063,7 @@ new ResizeObserver(resize).observe(stage);
 resize();
 
 /* ============ LOADING ============ */
-const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/');
+const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 
 function setProgress(p){
@@ -1079,7 +1081,12 @@ async function onModel(gltf){
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch {}
   const vec = a => a && new THREE.Vector3().fromArray(a);
-  buildFlow(vec(saved?.s), vec(saved?.t));
+  try { buildFlow(vec(saved?.s), vec(saved?.t)); }
+  catch (err){
+    console.error(err); flow = null;
+    rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
+    toast('Efek darah gagal: ' + err.message, 8000);
+  }
 
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
@@ -1090,7 +1097,7 @@ async function onModel(gltf){
 
 function fail(err){
   console.error(err);
-  $('lmsg').textContent = 'berlin.glb gagal dimuat. Jalankan lewat local server, atau pilih filenya di bawah.';
+  $('lmsg').textContent = 'berlin.glb gagal dimuat: ' + (err?.message || 'periksa nama dan lokasi file');
   $('fallback').style.display = 'inline-block';
 }
 
