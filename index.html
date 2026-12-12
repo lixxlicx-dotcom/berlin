@@ -101,16 +101,15 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /* ============ PENGATURAN CEPAT ============ */
 const CONFIG = {
-  textWidth: 0.68,      // lebar tulisan terhadap lebar frame
-  bottomBleed: -0.02,   // dinaikkan sedikit agar gelang di pergelangan tangan terlihat jelas
-  topLimit: 0.90,       // batas atas objek agar teks BERLIN tetap aman di dalam frame
-  offsetY: 0.36,        // dorongan naik ekstra ke atas untuk menampakkan gelang
+  textWidth: 0.56,      // skala pas agar tangan + gelang muat di frame 16:9
+  bottomBleed: -0.14,   // dinaikkan agar pergelangan tangan tidak terpotong di bawah
+  topLimit: 0.98,       // izinkan tulisan BERLIN mendekati tepi atas
+  offsetY: 0.85,        // dorong posisi model ke atas agar gelang ular & manik kelihatan
   swayPeriod: 5.6,      // detik per satu ayunan penuh
-  exposure: 1.0,        // kecerahan keseluruhan
+  exposure: 0.92,       // nuansa gelap sinematik seperti di video
   cloudDensity: 1.15,   // ketebalan awan realistis
-  flare: 1.0,           // kekuatan sinar matahari & lens glare
+  flare: 0.85,          // kekuatan sinar matahari & lens glare
   rLetterX: 0.42,       // posisi huruf R dari tepi kiri tulisan (0..1)
-  materials: {},
   rotY: 0,              // arah hadap model; 0 = tulisan terbaca normal
 };
 const DURATION = 11;
@@ -149,19 +148,19 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 function studioEnvironment(){
   const room = new THREE.Scene();
   room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.015, 0.008, 0.009), side: THREE.BackSide })));
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.01, 0.005, 0.006), side: THREE.BackSide })));
   const panel = (w, h, pos, rgb) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
   };
-  panel(16, 1.2, [0, 7, 6],    [5.5, 5.2, 5.0]);
-  panel(1.3, 11, [-9, 1, 4],   [3.4, 3.4, 3.8]);
-  panel(0.8, 9,  [8, 2, 6],    [4.4, 3.8, 3.4]);
-  panel(14, 3,   [0, -1, 10],  [0.26, 0.24, 0.26]);
-  panel(18, 2.5, [0, -7, 3],   [1.8, 0.06, 0.04]);
-  panel(5, 8,    [9, 0, -4],   [2.4, 0.02, 0.02]);
-  panel(5, 8,    [-9, 0, -4],  [1.6, 0.01, 0.01]);
+  panel(16, 1.2, [0, 7, 6],    [5.8, 5.4, 5.2]);    // pantulan tajam atas pada krom & cincin
+  panel(1.3, 11, [-9, 1, 4],   [3.6, 3.6, 4.0]);    // strip kilau kiri
+  panel(0.8, 9,  [8, 2, 6],    [4.6, 3.8, 3.4]);    // strip kilau kanan
+  panel(14, 3,   [0, -1, 10],  [0.20, 0.18, 0.20]); // pantulan depan redup
+  panel(18, 2.5, [0, -7, 3],   [1.7, 0.05, 0.03]);  // pantulan merah bawah pada cincin & teks
+  panel(5, 8,    [9, 0, -4],   [2.5, 0.02, 0.02]);
+  panel(5, 8,    [-9, 0, -4],  [1.8, 0.01, 0.01]);
   return pmrem.fromScene(room, 0.015).texture;
 }
 const envTex = studioEnvironment();
@@ -178,15 +177,15 @@ controls.maxPolarAngle = Math.PI * 0.65;
 controls.saveState();
 
 /* ============ LAMPU ============ */
-const hemi = new THREE.HemisphereLight('#ffe6e0', '#500306', 0.38);
-const key  = new THREE.DirectionalLight('#fff0e8', 1.75); key.position.set(-4, 2.5, 5);
-const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.7); rimRight.position.set(5, 1, -3);
-const rimLeft  = new THREE.DirectionalLight('#990000', 2.3); rimLeft.position.set(-5, 0.5, -3);
-const under    = new THREE.DirectionalLight('#ff1a1a', 0.75); under.position.set(0, -5, 1);
-const sun      = new THREE.DirectionalLight('#ffd9b8', 1.1); sun.position.set(5, 6, 3);
+const hemi = new THREE.HemisphereLight('#ffe6e0', '#380204', 0.32);
+const key  = new THREE.DirectionalLight('#fff0e8', 1.65); key.position.set(-4, 2.5, 5);
+const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.8); rimRight.position.set(5, 1, -3);
+const rimLeft  = new THREE.DirectionalLight('#990000', 2.4); rimLeft.position.set(-5, 0.5, -3);
+const under    = new THREE.DirectionalLight('#ff1a1a', 0.65); under.position.set(0, -5, 1);
+const sun      = new THREE.DirectionalLight('#ffd9b8', 1.15); sun.position.set(5, 6, 3);
 scene.add(hemi, key, rimRight, rimLeft, under, sun);
 
-/* ============ LATAR + KABUT ============ */
+/* ============ LATAR GELAP SINEMATIK + KABUT ============ */
 const quadGeo = new THREE.PlaneGeometry(2, 2);
 const quadVert = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const noiseGLSL = `
@@ -211,18 +210,21 @@ const bgMat = new THREE.ShaderMaterial({
       vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
       float y = vUv.y;
       float smoke = fbm(vec2(p.x*1.8 + uSway*0.05 - uTime*0.02, y*2.4 - uTime*0.035));
-      vec2 c = vec2(sin(uTime*0.27)*0.07 - 0.02, 0.13);
-      vec2 e = (p - c) / vec2(0.46, 0.36);
+      // fase utama gelap pekat di atas & pinggir, pendar merah darah di belakang tangan
+      vec2 c = vec2(sin(uTime*0.27)*0.07 - 0.02, 0.14);
+      vec2 e = (p - c) / vec2(0.42, 0.33);
       float g = exp(-dot(e, e));
-      vec3 dark = vec3(0.028,0.003,0.007) + vec3(0.80,0.06,0.02)*g;
-      dark += vec3(0.16,0.03,0.07)*exp(-dot((p-vec2(-0.45,0.45))*2.6, (p-vec2(-0.45,0.45))*2.6));
-      vec3 bright = mix(vec3(0.95,0.60,0.55), vec3(0.96,0.27,0.19), smoothstep(0.02,0.24,y));
-      bright = mix(bright, vec3(0.74,0.05,0.01), smoothstep(0.2,0.55,y));
-      bright = mix(bright, vec3(0.38,0.012,0.0), smoothstep(0.55,1.0,y));
-      bright *= 1.0 - 0.45*smoothstep(0.3,0.95,abs(p.x - c.x*0.5));
-      vec3 col = mix(dark, bright, uWarm);
-      col *= 0.86 + smoke*0.3;
+      vec3 dark = vec3(0.012,0.001,0.003) + vec3(0.56,0.028,0.012)*g;
+      dark += vec3(0.09,0.012,0.03)*exp(-dot((p-vec2(-0.45,0.45))*2.6, (p-vec2(-0.45,0.45))*2.6));
+      // fase mekar merah gelap (tidak terlalu silau)
+      vec3 bright = mix(vec3(0.68,0.26,0.22), vec3(0.66,0.09,0.05), smoothstep(0.02,0.26,y));
+      bright = mix(bright, vec3(0.42,0.018,0.005), smoothstep(0.22,0.56,y));
+      bright = mix(bright, vec3(0.14,0.003,0.0), smoothstep(0.55,1.0,y));
+      bright *= 1.0 - 0.58*smoothstep(0.25,0.88,abs(p.x - c.x*0.5));
+      vec3 col = mix(dark, bright, uWarm * 0.45);
+      col *= 0.82 + smoke*0.32;
       col *= uLevel * (1.0 + uBass*0.25 + uPulse*0.3);
+      // crimson eclipse: meredup dari pinggir ke tengah
       float radius = mix(1.7, 0.0, uEclipse);
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
@@ -266,26 +268,23 @@ function realisticCloudTexture(seed){
     const ny = (py / S) * 2 - 1;
     for (let px = 0; px < S; px++) {
       const nx = (px / S) * 2 - 1;
-      // Bentuk gumpalan awan melebar (ellipsoid lembut)
       const dist = Math.hypot(nx * 0.92, ny * 1.25);
       const mask = Math.max(0, 1 - Math.pow(dist, 1.8));
       if (mask <= 0.001) continue;
 
-      // Domain warping halus agar serat awan menggulung alami
       const qx = fbm(px * 0.022, py * 0.022);
       const qy = fbm(px * 0.022 + 5.2, py * 0.022 + 1.3);
       const n = fbm(px * 0.024 + qx * 1.4, py * 0.024 + qy * 1.4);
 
       const density = Math.pow(clamp01((n * 1.25 - 0.18) * mask), 1.35);
-      // Pencahayaan atas awan lebih terang, bagian bawah berbayang halus
-      const topLight = clamp01(0.62 - ny * 0.34 + (n - 0.5) * 0.35);
-      const lum = Math.round(145 + topLight * 110);
+      const topLight = clamp01(0.60 - ny * 0.34 + (n - 0.5) * 0.35);
+      const lum = Math.round(135 + topLight * 110);
 
       const idx = (py * S + px) * 4;
       d[idx] = lum;
       d[idx + 1] = lum;
       d[idx + 2] = lum;
-      d[idx + 3] = Math.round(density * 195);
+      d[idx + 3] = Math.round(density * 190);
     }
   }
   g.putImageData(img, 0, 0);
@@ -296,10 +295,10 @@ function realisticCloudTexture(seed){
 
 const puffs = [realisticCloudTexture(17), realisticCloudTexture(83), realisticCloudTexture(241), realisticCloudTexture(619)];
 const CLOUD_LAYERS = [
-  { z:-3.0, y:0.10,   size:0.52, n:14, a:0.58, speed: 0.08, sway:0.10, dark:[0.58,0.32,0.34], warm:[1.12,0.70,0.66] },
-  { z:-1.4, y:0.045,  size:0.42, n:15, a:0.78, speed:-0.13, sway:0.20, dark:[0.76,0.60,0.61], warm:[1.24,0.95,0.93] },
-  { z: 1.6, y:-0.015, size:0.34, n:16, a:0.88, speed: 0.19, sway:0.32, dark:[0.88,0.82,0.82], warm:[1.32,1.12,1.10] },
-  { z: 2.5, y:-0.055, size:0.36, n:14, a:0.92, speed:-0.25, sway:0.46, dark:[0.95,0.90,0.90], warm:[1.38,1.20,1.18] },
+  { z:-3.0, y:0.09,   size:0.52, n:14, a:0.55, speed: 0.08, sway:0.10, dark:[0.48,0.24,0.26], warm:[0.92,0.52,0.48] },
+  { z:-1.4, y:0.035,  size:0.42, n:15, a:0.74, speed:-0.13, sway:0.20, dark:[0.64,0.48,0.50], warm:[1.06,0.78,0.76] },
+  { z: 1.6, y:-0.020, size:0.34, n:16, a:0.86, speed: 0.19, sway:0.32, dark:[0.76,0.68,0.69], warm:[1.16,0.96,0.94] },
+  { z: 2.5, y:-0.060, size:0.36, n:14, a:0.90, speed:-0.25, sway:0.46, dark:[0.84,0.78,0.79], warm:[1.22,1.05,1.04] },
 ];
 const cloudRand = seeded(4242);
 CLOUD_LAYERS.forEach((L, li) => {
@@ -317,6 +316,7 @@ CLOUD_LAYERS.forEach((L, li) => {
 function updateClouds(t, s, level, warm, eclipse, sink){
   const wide = Math.max(1, shared.uAspect.value / (16/9));
   const vis = smooth(clamp01(level*1.6)) * (1 - smooth(range(eclipse, 0.35, 0.95)));
+  const wMix = warm * 0.45;
   CLOUD_LAYERS.forEach(L => {
     const span = L.halfW * 1.35 * wide;
     L.items.forEach(c => {
@@ -328,9 +328,9 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       c.m.scale.set(size*1.55*c.flip, size*0.95, 1);
       c.m.rotation.z = 0.14*Math.sin(t*0.3 + c.ph);
       c.m.material.opacity = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
-      const l = 0.38 + 0.62*level;
+      const l = 0.35 + 0.65*level;
       c.m.material.color.setRGB(
-        lerp(L.dark[0], L.warm[0], warm)*l, lerp(L.dark[1], L.warm[1], warm)*l, lerp(L.dark[2], L.warm[2], warm)*l,
+        lerp(L.dark[0], L.warm[0], wMix)*l, lerp(L.dark[1], L.warm[1], wMix)*l, lerp(L.dark[2], L.warm[2], wMix)*l,
         THREE.SRGBColorSpace);
     });
   });
@@ -377,11 +377,10 @@ const starEdgeMat = new THREE.LineBasicMaterial({
   opacity: 0
 });
 
-// [x, y, z, scale, phase, spinSpeed] dalam koordinat dunia 3D
 const starSpecs3D = [
-  [-3.25,  1.88, -1.2, 0.34, 0.0,  1.35], // kiri atas
-  [ 2.58,  1.92, -1.8, 0.17, 1.7, -1.65], // kanan atas kecil
-  [ 3.30, -0.72,  0.4, 0.42, 3.1,  1.15]  // kanan bawah
+  [-3.25,  1.88, -1.2, 0.34, 0.0,  1.35],
+  [ 2.58,  1.92, -1.8, 0.17, 1.7, -1.65],
+  [ 3.30, -0.72,  0.4, 0.42, 3.1,  1.15]
 ];
 
 const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
@@ -405,7 +404,7 @@ const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.22, 0.4, 0.92);
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.20, 0.4, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
@@ -422,17 +421,17 @@ const grain = new ShaderPass({
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
       float rays = pow(0.5 + 0.5*sin(a*23.0 + uSway*2.2 + uTime*0.35), 5.0)
                  + 0.7*pow(0.5 + 0.5*sin(a*41.0 - uTime*0.5 + 2.0), 9.0);
-      vec3 light = vec3(1.0,0.72,0.60) * (rays*0.22*exp(-r*1.5) + exp(-r*r*14.0)*0.55);
-      light += vec3(0.85,0.30,0.30) * 0.11 * exp(-pow((vUv.y-0.50)*70.0, 2.0)) * (0.6 + 0.4*sin(p.x*2.0 + uTime*0.6));
-      light += vec3(0.95,0.35,0.28) * 0.09 * exp(-pow((vUv.y-0.35)*95.0, 2.0)) * smoothstep(-0.2,0.8,p.x + uSway*0.2);
+      vec3 light = vec3(1.0,0.72,0.60) * (rays*0.20*exp(-r*1.5) + exp(-r*r*14.0)*0.48);
+      light += vec3(0.85,0.30,0.30) * 0.10 * exp(-pow((vUv.y-0.50)*70.0, 2.0)) * (0.6 + 0.4*sin(p.x*2.0 + uTime*0.6));
+      light += vec3(0.95,0.35,0.28) * 0.08 * exp(-pow((vUv.y-0.35)*95.0, 2.0)) * smoothstep(-0.2,0.8,p.x + uSway*0.2);
       float ring = (length(p - vec2(0.12 + uSway*0.03, 0.45)) - 0.95) * 24.0;
       vec3 rainbow = vec3(exp(-pow(ring-0.8,2.0)), exp(-pow(ring,2.0)), exp(-pow(ring+0.8,2.0)));
-      light += rainbow * 0.13 * smoothstep(-0.3,-0.75,p.x);
+      light += rainbow * 0.12 * smoothstep(-0.3,-0.75,p.x);
       c = screenAdd(c, light * uFlare);
       float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
       c += (g - 0.5) * 0.04;
       vec2 v = vUv - 0.5;
-      c *= 1.0 - smoothstep(0.36, 0.78, length(v)) * 0.6 * smoothstep(-0.45, 0.0, v.y);
+      c *= 1.0 - smoothstep(0.32, 0.76, length(v)) * 0.68 * smoothstep(-0.45, 0.0, v.y);
       gl_FragColor = vec4(c * uFade, 1.0);
     }`
 });
@@ -466,68 +465,20 @@ function patchMaterial(m, rim){
   m.needsUpdate = true;
 }
 
-function averageColor(m){
-  const c = m.color.clone().convertLinearToSRGB();
-  const img = m.map?.image;
-  if (img){
-    try {
-      const cv = document.createElement('canvas'); cv.width = cv.height = 32;
-      const g = cv.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 32, 32);
-      const d = g.getImageData(0, 0, 32, 32).data;
-      let r = 0, gg = 0, b = 0, n = 0;
-      for (let i = 0; i < d.length; i += 4){
-        if (d[i+3] < 128 || d[i] + d[i+1] + d[i+2] < 30) continue;
-        r += d[i]; gg += d[i+1]; b += d[i+2]; n++;
-      }
-      if (n){ c.r *= r/n/255; c.g *= gg/n/255; c.b *= b/n/255; }
-    } catch {}
-  }
-  return c;
-}
-
-function classify(m){
-  if (CONFIG.materials[m.name]) return CONFIG.materials[m.name];
-  const n = m.name.toLowerCase();
-  if (/skin|hand|arm|finger|flesh|nail|kulit|tangan/.test(n)) return 'skin';
-  if (/bracelet|snake|bead|gelang|manik/.test(n)) return 'asli';
-  if (/chrome|silver|steel|krom|ring|cincin|metal/.test(n)) return 'chrome';
-  const c = averageColor(m), hsl = c.getHSL({}, THREE.SRGBColorSpace);
-  const hsv = c.getHex(THREE.SRGBColorSpace);
-  const r = (hsv >> 16 & 255)/255, g = (hsv >> 8 & 255)/255, b = (hsv & 255)/255;
-  if (r > 0.35 && g < r*0.3 && b < r*0.3) return 'red';
-  if (r > 0.3 && r > g && g >= b*0.95 && g/r > 0.45 && g/r < 0.9 && b/r > 0.3 && hsl.h < 0.13) return 'skin';
-  if (m.metalness >= 0.5) return 'chrome';
-  return 'asli';
-}
-
 function setupMaterials(root){
   const mats = new Set();
   root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m)); });
   styled.length = 0;
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
-    const kind = classify(m);
-    let env = 0.8, rim = 0.5;
-    if (kind === 'skin'){
-      m.metalness = 0; m.roughness = 0.62; m.metalnessMap = null; m.roughnessMap = null;
-      if (m.emissive) m.emissive.set(0x000000);
-      if (m.isMeshPhysicalMaterial){ m.clearcoat = 0; m.sheen = 0; m.specularIntensity = 0.35; }
-      env = 0.18; rim = 0.55;
-    } else if (kind === 'chrome'){
-      m.metalness = 1; m.roughness = 0.07; m.metalnessMap = null; m.roughnessMap = null;
-      const c = averageColor(m);
-      if (c.r + c.g + c.b < 1.2){ m.map = null; m.color.set('#8b8b93'); }
-      env = 1.25; rim = 0.45;
-    } else if (kind === 'red'){
-      m.metalness = 0.75; m.roughness = 0.16; m.metalnessMap = null;
-      env = 1.4; rim = 0.8;
-    } else {
-      m.roughness = Math.max(m.roughness, 0.25); env = 0.6;
-    }
-    m.envMap = envTex; m.envMapIntensity = env;
-    patchMaterial(m, rim);
-    styled.push({ m, kind, env });
+    // Pertahankan tekstur asli (map, roughnessMap, metalnessMap, normalMap) dari Hunyuan 3D
+    // agar kulit tangan tetap natural & pantulan logam hanya muncul di cincin, gelang, dan teks BERLIN
+    if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+    const env = 1.85;
+    m.envMap = envTex;
+    m.envMapIntensity = env;
+    patchMaterial(m, 0.55);
+    styled.push({ m, kind: 'asli', env });
   });
 }
 
@@ -695,9 +646,7 @@ function buildFlow(srcLocal, tipLocal){
   flow = null;
 
   const all = []; model.traverse(o => { if (o.isMesh) all.push(o); });
-  const skinMats = new Set(styled.filter(x => x.kind === 'skin').map(x => x.m));
-  const skin = all.filter(o => [].concat(o.material).some(m => skinMats.has(m)));
-  const surf = surfaceIndex(skin.length ? skin : all);
+  const surf = surfaceIndex(all);
   const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
   const r0 = w*0.0052, step = h*0.011;
@@ -708,12 +657,9 @@ function buildFlow(srcLocal, tipLocal){
   if (tipLocal){
     const q = rig.localToWorld(tipLocal.clone());
     tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
-  } else if (skin.length){
-    const top = surf.verts.reduce((a, b) => b.y > a.y ? b : a);
-    for (let k = 1; k <= 6 && !tip; k++) tip = surf.at(top.x, top.y - step*0.5*k);
   }
   if (!tip)
-    for (let y = source.y; y > source.y - h*0.25 && !tip; y -= step*0.5)
+    for (let y = source.y - h*0.02; y > source.y - h*0.25 && !tip; y -= step*0.5)
       for (const dx of [0, -0.01, 0.01, -0.025, 0.025]){ tip = surf.at(source.x + dx*w, y); if (tip) break; }
   if (!tip){ toast('Ujung jari tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
 
@@ -723,9 +669,8 @@ function buildFlow(srcLocal, tipLocal){
     source.z = tip.p.z + r0*1.5;
   }
 
-  const low = surf.verts.filter(v => v.y < surf.box.min.y + (surf.box.max.y - surf.box.min.y)*0.15);
-  const wristX = skin.length && low.length ? low.reduce((a, v) => a + v.x, 0)/low.length : tip.p.x;
-  const yEnd = full.min.y + h*0.015;
+  const wristX = tip.p.x;
+  const yEnd = full.min.y + h*0.03;
   const goal = (side) => prog => lerp(tip.p.x, wristX + side*w*0.022, smooth(clamp01((prog - 0.35)/0.55))) + side*w*0.006*clamp01(prog*3);
   const main = walkSurface(surf, tip, goal(0), yEnd, step, h*0.045, w*0.003, 0);
   const branch = (from, side, phase) => walkSurface(surf, main[Math.floor(main.length*from)], goal(side), yEnd, step, h*0.045, w*0.004, phase);
@@ -846,35 +791,22 @@ const tmp = new THREE.Vector3();
 function autoAnchor(){
   const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
-  let found = null;
-  model.traverse(o => {
-    if (found || !o.isMesh || Array.isArray(o.material)) return;
-    const c = o.material.color;
-    const named = /(^|[_\s.-])(letter[_\s.-]?)?r($|[_\s.-])/i.test(o.name);
-    const red = c && c.r > 0.15 && c.g < 0.08 && c.b < 0.08;
-    if (!named && !red) return;
-    const b = new THREE.Box3().setFromObject(o);
-    if (b.max.x - b.min.x < w*0.3 && b.getCenter(tmp).y > box.min.y + h*0.55)
-      found = new THREE.Vector3((b.min.x+b.max.x)/2, b.min.y + 0.02, b.max.z);
-  });
   const x = box.min.x + w * CONFIG.rLetterX;
-  if (!found){
-    const ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1);
-    let last = null;
-    const step = h / 90, maxLetter = w * 0.2;
-    let firstY = null;
-    for (let y = box.max.y; y > box.min.y; y -= step){
-      let hit = null;
-      for (const dx of [-0.018, 0.012]){
-        ray.set(tmp.set(x + dx*w, y, 20), dir);
-        hit = ray.intersectObject(model, true)[0];
-        if (hit) break;
-      }
-      if (hit){ firstY ??= y; last = hit.point.clone(); }
-      if (firstY !== null && (!hit && firstY - y > maxLetter*0.45 || firstY - y > maxLetter)) break;
+  const ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1);
+  let last = null;
+  const step = h / 90, maxLetter = w * 0.22;
+  let firstY = null;
+  for (let y = box.max.y; y > box.min.y; y -= step){
+    let hit = null;
+    for (const dx of [-0.018, 0.012]){
+      ray.set(tmp.set(x + dx*w, y, 20), dir);
+      hit = ray.intersectObject(model, true)[0];
+      if (hit) break;
     }
-    found = last ? new THREE.Vector3(x, last.y, last.z) : new THREE.Vector3(x, box.min.y + h*0.62, box.max.z);
+    if (hit){ firstY ??= y; last = hit.point.clone(); }
+    if (firstY !== null && (!hit && firstY - y > maxLetter*0.45 || firstY - y > maxLetter)) break;
   }
+  const found = last ? new THREE.Vector3(x, last.y, last.z) : new THREE.Vector3(x, box.min.y + h*0.62, box.max.z);
   found.z += 0.06;
   return { pos: rig.worldToLocal(found), spread: w * 0.028 };
 }
@@ -972,17 +904,17 @@ function update(dt){
   const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
   const rimOut = film ? 1 - smooth(range(t, 10.35, 10.85)) : 1;
   fx.uBody.value = body * (0.1 + 0.9*level);
-  fx.uRim.value = (0.8 + bass*0.9 + pulse*2.2 + eclipse*1.4) * level * rimOut;
+  fx.uRim.value = (0.85 + bass*0.9 + pulse*2.2 + eclipse*1.4) * level * rimOut;
 
   const lamp = level * (1 - eclipse*0.85) * rimOut;
   const beat = 1 + bass*0.9 + pulse*1.8;
-  rimRight.intensity = 2.7 * lamp * beat;
-  rimLeft.intensity  = 2.3 * lamp * beat;
-  under.intensity    = 0.75 * lamp * (1 + warm);
-  key.intensity  = 1.75 * level * body;
-  hemi.intensity = 0.38 * level * body;
+  rimRight.intensity = 2.8 * lamp * beat;
+  rimLeft.intensity  = 2.4 * lamp * beat;
+  under.intensity    = 0.65 * lamp * (1 + warm*0.5);
+  key.intensity  = 1.65 * level * body;
+  hemi.intensity = 0.32 * level * body;
   sun.position.set(2.5 - s*5.5, 6, 3);
-  sun.intensity = (0.7 + 0.6*Math.max(0, Math.sin(clock*0.8))) * level * body;
+  sun.intensity = (0.75 + 0.65*Math.max(0, Math.sin(clock*0.8))) * level * body;
   const envK = (0.08 + 0.92*level) * body * (1 + bass*0.3);
   styled.forEach(({ m, env }) => {
     m.envMapIntensity = env * envK;
@@ -998,9 +930,9 @@ function update(dt){
   updateBlood(step, dripping, t);
   if (flow) flow.group.visible = !(film && t > 10.45);
 
-  bloom.strength = 0.22 + bass*0.4 + pulse*0.3;
+  bloom.strength = 0.20 + bass*0.4 + pulse*0.3;
   grain.uniforms.uSway.value = s;
-  grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.65*warm);
+  grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.5*warm);
 
   // Update Bintang 3D Asli
   const starAlpha = smooth(range(t, 1.2, 2.6)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
@@ -1012,7 +944,6 @@ function update(dt){
     st.mat.envMapIntensity = (2.0 + bass * 2.5 + pulse * 3.0) * starAlpha;
     st.mat.envMapRotation.set(0, s * 0.5, 0);
 
-    // Rotasi 3D penuh + gerakan parallax mengikuti ayunan
     st.mesh.rotation.y = clock * st.spd + st.ph;
     st.mesh.rotation.z = Math.sin(clock * 0.6 + st.ph) * 0.16;
     st.mesh.rotation.x = Math.cos(clock * 0.45 + st.ph) * 0.12;
@@ -1114,7 +1045,6 @@ addEventListener('keydown', e => {
   else if (k === 'm') toggleMusic();
   else if (k === ' '){ e.preventDefault(); $('bPause').click(); }
   else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik bagian bawah huruf R.', 8000); }
-  else if (k === 'i') toast(styled.map(x => `${x.m.name || '(tanpa nama)'} = ${x.kind}`).join('  |  '), 9000);
   else if (k === 'x'){ try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); }
 });
 
