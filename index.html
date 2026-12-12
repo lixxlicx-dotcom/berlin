@@ -113,18 +113,18 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-/* ============ PENGATURAN KOMPOSISI PERSIS VIDEO REFERENSI ============ */
+/* ============ PENGATURAN KOMPOSISI ============ */
 const CONFIG = {
-  textWidth: 0.59,      // lebar teks & proporsi tangan persis frame video referensi
-  bottomBleed: -0.04,   // gelang ular & manik tampil utuh tepat di atas tepi bawah
-  topLimit: 0.84,       // jarak ruang hitam di atas tulisan BERLIN persis video
-  offsetY: 0.14,        // posisi vertikal presisi
-  swayPeriod: 5.6,      // detik per satu ayunan penuh
-  exposure: 0.94,       // nuansa gelap sinematik
-  cloudDensity: 1.25,   // awan 3D tebal volumetrik
-  flare: 0.88,          // kekuatan sinar matahari & lens glare
-  rLetterX: 0.42,       // posisi huruf R dari tepi kiri tulisan (0..1)
-  rotY: 0,              // arah hadap model; 0 = tulisan terbaca normal
+  textWidth: 0.59,
+  bottomBleed: -0.04,
+  topLimit: 0.85,
+  offsetY: 0.16,
+  swayPeriod: 5.6,
+  exposure: 0.94,
+  cloudDensity: 1.25,
+  flare: 0.88,
+  rLetterX: 0.42,
+  rotY: 0,
 };
 const DURATION = 11;
 const FOV = 30, CAM_Z = 10;
@@ -464,7 +464,7 @@ const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
   return { group, mesh, mat, eMat, basePos: new THREE.Vector3(x, y, z), sc, ph, spd };
 });
 
-/* ============ POST PROCESSING (DENGAN CHROMATIC ABERRATION DINAMIS) ============ */
+/* ============ POST PROCESSING ============ */
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
@@ -480,7 +480,6 @@ const grain = new ShaderPass({
     vec3 screenAdd(vec3 b, vec3 l){ return 1.0 - (1.0 - b)*(1.0 - clamp(l, 0.0, 1.0)); }
     void main(){
       vec2 v = vUv - 0.5;
-      // Chromatic Aberration (RGB Split radial halus saat bass / kilatan cahaya)
       float distSq = dot(v, v);
       vec2 shift = v * distSq * uChroma;
       float cr = texture2D(tDiffuse, vUv + shift).r;
@@ -564,22 +563,20 @@ function sampleVertices(root, max = 6000){
   return pts;
 }
 
-/* ============ ANAMORPHIC STARBURST GLINT PADA CINCIN & TEKS KROM ============ */
+/* ============ BLING PRESISI DI 2 CINCIN & HURUF KROM (BEBAS BUG TANGAN) ============ */
 function createGlintTexture() {
   const S = 128;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const cx = S / 2, cy = S / 2;
-  // Core cahaya lembut
   const rad = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.42);
   rad.addColorStop(0, 'rgba(255,255,255,1)');
-  rad.addColorStop(0.2, 'rgba(255,215,205,0.65)');
+  rad.addColorStop(0.22, 'rgba(255,220,210,0.72)');
   rad.addColorStop(1, 'rgba(255,100,100,0)');
   g.fillStyle = rad; g.fillRect(0, 0, S, S);
-  // Garis starburst horizontal anamorphic & vertikal tajam
-  g.fillStyle = 'rgba(255,255,255,0.92)';
-  g.beginPath(); g.ellipse(cx, cy, S * 0.48, 1.3, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(cx, cy, 1.3, S * 0.34, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.beginPath(); g.ellipse(cx, cy, S * 0.48, 1.4, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(cx, cy, 1.4, S * 0.36, 0, 0, Math.PI * 2); g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -593,29 +590,46 @@ const glints = [];
 function buildGlints() {
   glintGroup.clear();
   glints.length = 0;
+  rig.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
-  // Titik-titik kilau tajam di tepi huruf B, N, dan cincin jari
+
+  // Raycast permukaan terluar objek agar bling menempel presisi di permukaan 2 cincin & huruf krom
+  const ray = new THREE.Raycaster();
+  const dir = new THREE.Vector3(0, 0, -1);
+  const snapSurface = (rx, ry, fallbackZ) => {
+    const wx = box.min.x + w * rx;
+    const wy = box.min.y + h * ry;
+    ray.set(new THREE.Vector3(wx, wy, 20), dir);
+    const hit = ray.intersectObject(model, true)[0];
+    return hit ? hit.point.clone().add(new THREE.Vector3(0, 0, 0.035)) : new THREE.Vector3(wx, wy, fallbackZ);
+  };
+
   const anchors = [
-    { x: box.min.x + w * 0.14, y: box.min.y + h * 0.66, z: box.max.z * 0.85, ph: 0.4, sc: 0.46 },
-    { x: box.min.x + w * 0.84, y: box.min.y + h * 0.78, z: box.max.z * 0.85, ph: 2.1, sc: 0.42 },
-    { x: box.min.x + w * 0.50, y: box.min.y + h * 0.33, z: box.max.z * 0.95, ph: 3.7, sc: 0.38 },
-    { x: box.min.x + w * 0.58, y: box.min.y + h * 0.28, z: box.max.z * 0.92, ph: 5.0, sc: 0.34 },
+    // Cincin 1: Cincin rantai manik/duri di jari tengah (kiri)
+    { pt: snapSurface(0.47, 0.37, box.max.z * 0.92), ph: 0.6, sc: 0.44, isRing: true },
+    // Cincin 2: Cincin salib bintang di jari manis (kanan)
+    { pt: snapSurface(0.60, 0.33, box.max.z * 0.94), ph: 2.3, sc: 0.50, isRing: true },
+    // Kilau tipis di sudut huruf krom B dan N (tidak menyentuh kulit tangan)
+    { pt: snapSurface(0.14, 0.68, box.max.z * 0.85), ph: 1.5, sc: 0.36, isRing: false },
+    { pt: snapSurface(0.84, 0.78, box.max.z * 0.85), ph: 3.9, sc: 0.36, isRing: false },
   ];
+
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
   anchors.forEach(a => {
     const mat = new THREE.SpriteMaterial({
       map: glintTex,
-      color: '#fff2ee',
+      color: a.isRing ? '#ffffff' : '#ffe8e4',
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
-      depthTest: false
+      depthTest: true,
+      depthWrite: false
     });
     const sp = new THREE.Sprite(mat);
-    sp.position.set(a.x, a.y, a.z).applyMatrix4(toLocal);
+    sp.position.copy(a.pt).applyMatrix4(toLocal);
     glintGroup.add(sp);
-    glints.push({ sp, mat, ph: a.ph, sc: a.sc });
+    glints.push({ sp, mat, ph: a.ph, sc: a.sc, isRing: a.isRing });
   });
 }
 
@@ -655,7 +669,7 @@ function fitModel(){
   buildGlints();
 }
 
-/* ============ DARAH 3D + MICRO-RIPPLE GELOMBANG BASAH ============ */
+/* ============ DARAH 3D + MICRO-RIPPLE ============ */
 const bloodMat = new THREE.MeshPhysicalMaterial({
   color: '#b00505', emissive: '#2a0000', envMap: envTex, roughness: 0.05, metalness: 0.1,
   clearcoat: 1, clearcoatRoughness: 0.03, transmission: 0.25, ior: 1.4, thickness: 0.15
@@ -924,7 +938,6 @@ function updateBlood(dt, dripping, t){
     d.m.scale.set(r, r*1.9, r*0.85);
   });
 
-  // Micro-ripple gelombang kilau basah merambat turun di aliran darah
   flow.ripples.forEach(r => {
     if (!r.m.visible) return;
     r.u += dt * r.v;
@@ -1075,13 +1088,16 @@ function update(dt){
     m.envMapRotation.set(0, s*0.45, s*0.12);
   });
 
-  // Update Anamorphic Starburst Glint di cincin & sudut huruf krom
+  // Update Bling pada 2 cincin & sudut huruf krom
   glints.forEach(g => {
-    const wave = Math.pow(Math.max(0, Math.sin(clock * 1.45 + g.ph + s * 1.3)), 14);
-    const active = Math.min(1, wave * 1.4 + pulse * 0.8 + bass * 0.5) * level * body;
+    const freq = g.isRing ? 1.85 : 1.35;
+    const sharp = g.isRing ? 10 : 14;
+    const wave = Math.pow(Math.max(0, Math.sin(clock * freq + g.ph + s * 1.4)), sharp);
+    const ringBoost = g.isRing ? 0.18 : 0.0;
+    const active = Math.min(1, ringBoost + wave * 1.35 + pulse * 0.85 + bass * 0.55) * level * body;
     g.mat.opacity = active;
-    const sc = g.sc * (0.4 + active * 0.95);
-    g.sp.scale.set(sc * 1.5, sc, 1);
+    const sc = g.sc * (0.45 + active * 0.95);
+    g.sp.scale.set(sc * 1.55, sc, 1);
   });
 
   bloodMat.color.set('#b00505').multiplyScalar(body);
@@ -1100,7 +1116,6 @@ function update(dt){
   bloom.strength = 0.20 + bass*0.4 + pulse*0.3;
   grain.uniforms.uSway.value = s;
   grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.5*warm);
-  // Chromatic aberration hanya aktif saat bass / pulse kilatan cahaya
   grain.uniforms.uChroma.value = (bass * 0.018 + pulse * 0.024) * level * body;
 
   const starAlpha = smooth(range(t, 1.2, 2.6)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
