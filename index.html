@@ -124,6 +124,7 @@ const CONFIG = {
   cloudDensity: 1.25,
   flare: 0.85,
   rLetterX: 0.42,
+  middleFingerX: 0.47, // posisi horizontal jari tengah bercincin & berkuku
   rotY: 0,
 };
 const DURATION = 11;
@@ -524,87 +525,6 @@ function sampleVertices(root, max = 6000){
   return pts;
 }
 
-/* ============ BLING RAPI KHUSUS 2 CINCIN SAJA ============ */
-function createCleanRingBlingTexture() {
-  const S = 128;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  const cx = S / 2, cy = S / 2;
-
-  const rad = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.24);
-  rad.addColorStop(0, 'rgba(255,255,255,1)');
-  rad.addColorStop(0.35, 'rgba(255,245,245,0.55)');
-  rad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = rad; g.fillRect(0, 0, S, S);
-
-  // Silang 4 jarum tajam tipis presisi
-  g.fillStyle = 'rgba(255,255,255,0.95)';
-  g.beginPath(); g.ellipse(cx, cy, S * 0.44, 1.1, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(cx, cy, 1.1, S * 0.44, 0, 0, Math.PI * 2); g.fill();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-const blingTex = createCleanRingBlingTexture();
-const ringBlingGroup = new THREE.Group();
-rig.add(ringBlingGroup);
-const ringBlings = [];
-
-function buildRingBlings() {
-  ringBlingGroup.clear();
-  ringBlings.length = 0;
-  rig.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
-  const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
-
-  const ray = new THREE.Raycaster();
-  const dir = new THREE.Vector3(0, 0, -1);
-
-  // Cari titik paling menonjol (Z tertinggi) pada area masing-masing cincin
-  const findRingCrest = (rxCenter, ryCenter, rxSpan, rySpan) => {
-    let bestPt = null;
-    let maxZ = -1e9;
-    for (let dx = -rxSpan; dx <= rxSpan; dx += rxSpan / 4) {
-      for (let dy = -rySpan; dy <= rySpan; dy += rySpan / 4) {
-        const wx = box.min.x + w * (rxCenter + dx);
-        const wy = box.min.y + h * (ryCenter + dy);
-        ray.set(new THREE.Vector3(wx, wy, 20), dir);
-        const hit = ray.intersectObject(model, true)[0];
-        if (hit && hit.point.z > maxZ) {
-          maxZ = hit.point.z;
-          bestPt = hit.point.clone().add(new THREE.Vector3(0, 0, 0.025));
-        }
-      }
-    }
-    return bestPt || new THREE.Vector3(box.min.x + w * rxCenter, box.min.y + h * ryCenter, box.max.z);
-  };
-
-  // Hanya 2 titik bling: Cincin 1 (jari tengah) & Cincin 2 (jari manis)
-  const twoRings = [
-    { pt: findRingCrest(0.47, 0.37, 0.03, 0.025), ph: 0.4, sc: 0.34 },
-    { pt: findRingCrest(0.60, 0.33, 0.03, 0.025), ph: 3.1, sc: 0.38 },
-  ];
-
-  const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
-  twoRings.forEach(r => {
-    const mat = new THREE.SpriteMaterial({
-      map: blingTex,
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthTest: true,
-      depthWrite: false
-    });
-    const sp = new THREE.Sprite(mat);
-    sp.position.copy(r.pt).applyMatrix4(toLocal);
-    ringBlingGroup.add(sp);
-    ringBlings.push({ sp, mat, ph: r.ph, sc: r.sc });
-  });
-}
-
 function fitModel(){
   rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
   fitGroup.position.set(0, 0, 0); fitGroup.scale.setScalar(1);
@@ -638,31 +558,32 @@ function fitModel(){
   fitGroup.scale.setScalar(s);
   fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
   rig.updateMatrixWorld(true);
-  buildRingBlings();
 }
 
-/* ============ DARAH 3D REALISTIS (KENTAL, GELAP MENGILAP, BASAH) ============ */
+/* ============ DARAH 3D SENADA HURUF R + PANTULAN BASAH + JALUR JARI TENGAH ============ */
 const bloodMat = new THREE.MeshPhysicalMaterial({
-  color: '#520101',           // merah darah pekat asli (bukan merah plastik terang)
-  emissive: '#140000',
+  color: '#7a0404',           // merah kental senada bayangan merah huruf R
+  emissive: '#260101',
   envMap: envTex,
-  envMapIntensity: 2.35,
-  roughness: 0.035,           // permukaan cairan super licin
-  metalness: 0.06,
-  clearcoat: 1.0,             // lapisan basah mengilap
-  clearcoatRoughness: 0.02,
-  ior: 1.38,                  // indeks bias cairan biologis
-  reflectivity: 0.95
+  envMapIntensity: 2.75,      // pantulan kuat dari studio & rim merah
+  roughness: 0.025,           // permukaan cairan sangat halus untuk pantulan tajam
+  metalness: 0.12,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.015,
+  ior: 1.42,
+  reflectivity: 1.0
 });
 const wetSheenMat = new THREE.MeshPhysicalMaterial({
-  color: '#8f0303',
-  emissive: '#220000',
+  color: '#b80808',           // highlight merah menyala senada kilau huruf R
+  emissive: '#3b0202',
   envMap: envTex,
-  envMapIntensity: 2.8,
-  roughness: 0.015,
-  metalness: 0.08,
+  envMapIntensity: 3.2,
+  roughness: 0.012,
+  metalness: 0.14,
   clearcoat: 1.0,
-  clearcoatRoughness: 0.01
+  clearcoatRoughness: 0.01,
+  ior: 1.45,
+  reflectivity: 1.0
 });
 
 const dropGeo = (() => {
@@ -725,7 +646,7 @@ function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
     const prog = (start.p.y - y) / Math.max(1e-6, start.p.y - yEnd);
     const goal = goalX(prog) + Math.sin(prog*17 + phase) * wobble;
     let best = null, cost = 1e9;
-    for (const reach of [3, 9]){
+    for (const reach of [4, 11]){
       for (let k = -reach; k <= reach; k++){
         const hx = x + k*step*0.55, hit = surf.at(hx, y);
         if (!hit || Math.abs(hit.p.z - z) > maxJump) continue;
@@ -740,7 +661,7 @@ function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
   return pts;
 }
 
-function makeStream(pts, r0, phase, start, dur){
+function makeStream(pts, r0, phase, start, dur, mat = bloodMat){
   if (pts.length < 4) return null;
   for (let pass = 0; pass < 3; pass++)
     for (let i = 1; i < pts.length - 1; i++){
@@ -751,22 +672,20 @@ function makeStream(pts, r0, phase, start, dur){
   const seg = Math.min(320, pts.length*3), radial = 12;
   const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
   const pos = geo.attributes.position, v = new THREE.Vector3(), center = new THREE.Vector3();
-  // Variasi ketebalan aliran darah alami (lebih tebal di pangkal & menipis organik ke bawah)
-  const radiusAt = u => r0 * (1.22 - 0.52*u) * (1 + 0.28*Math.sin(u*27 + phase) + 0.14*Math.sin(u*67 + phase*3));
+  const radiusAt = u => r0 * (1.24 - 0.50*u) * (1 + 0.28*Math.sin(u*27 + phase) + 0.14*Math.sin(u*67 + phase*3));
   for (let j = 0; j <= seg; j++){
     const u = j/seg, n = pts[Math.round(u*(pts.length-1))].n;
     curve.getPointAt(u, center);
     for (let i = 0; i <= radial; i++){
       const k = j*(radial+1) + i;
       v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(radiusAt(u));
-      // Pipihkan sedikit menempel ke kulit agar menyatu alami dengan kontur tangan
       v.addScaledVector(n, -v.dot(n)*0.55).add(center);
       pos.setXYZ(k, v.x, v.y, v.z);
     }
   }
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, bloodMat);
-  const head = new THREE.Mesh(ballGeo, bloodMat);
+  const mesh = new THREE.Mesh(geo, mat);
+  const head = new THREE.Mesh(ballGeo, wetSheenMat);
   mesh.frustumCulled = false;
   return { curve, mesh, head, seg, radial, radiusAt, start, dur, p: 0 };
 }
@@ -781,9 +700,10 @@ function buildFlow(srcLocal, tipLocal){
   const surf = surfaceIndex(all);
   const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
-  const r0 = w*0.0055, step = h*0.011;
+  const r0 = w*0.0056, step = h*0.011;
 
-  const auto = autoAnchor().pos;
+  // Titik jatuh awal di area kuku/ujung jari tengah bercincin
+  const auto = findMiddleFingerNailTip(surf, full).pos;
   let source = srcLocal ? rig.localToWorld(srcLocal.clone()) : rig.localToWorld(auto);
   let tip = null;
   if (tipLocal){
@@ -791,28 +711,36 @@ function buildFlow(srcLocal, tipLocal){
     tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
   }
   if (!tip)
-    for (let y = source.y - h*0.02; y > source.y - h*0.25 && !tip; y -= step*0.5)
-      for (const dx of [0, -0.01, 0.01, -0.025, 0.025]){ tip = surf.at(source.x + dx*w, y); if (tip) break; }
-  if (!tip){ toast('Ujung jari tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
+    for (let y = source.y - h*0.015; y > source.y - h*0.22 && !tip; y -= step*0.5)
+      for (const dx of [0, -0.008, 0.008, -0.018, 0.018]){ tip = surf.at(source.x + dx*w, y); if (tip) break; }
+  if (!tip){ toast('Ujung jari tengah tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
 
   if (!srcLocal){
-    if (Math.abs(source.x - tip.p.x) > w*0.05) source.x = tip.p.x;
-    source.y = Math.max(source.y, tip.p.y + h*0.04);
+    if (Math.abs(source.x - tip.p.x) > w*0.04) source.x = tip.p.x;
+    source.y = Math.max(source.y, tip.p.y + h*0.045);
     source.z = tip.p.z + r0*1.4;
   }
 
-  const wristX = tip.p.x;
+  const midX = tip.p.x;
   const yEnd = full.min.y + h*0.03;
-  const goal = (side) => prog => lerp(tip.p.x, wristX + side*w*0.022, smooth(clamp01((prog - 0.35)/0.55))) + side*w*0.006*clamp01(prog*3);
-  const main = walkSurface(surf, tip, goal(0), yEnd, step, h*0.045, w*0.003, 0);
-  const branch = (from, side, phase) => walkSurface(surf, main[Math.floor(main.length*from)], goal(side), yEnd, step, h*0.045, w*0.004, phase);
+
+  // Aliran utama merambat lurus dari kuku/ujung jari tengah melewati cincin turun ke punggung tangan
+  const goalMain = prog => lerp(midX, midX - w*0.012, smooth(clamp01(prog))) + Math.sin(prog*10)*w*0.004;
+  // Cabang kiri mengalir menyamping ke jari telunjuk / sisi kiri
+  const goalLeft = prog => lerp(midX - w*0.008, midX - w*0.055, smooth(clamp01((prog - 0.15)/0.85)));
+  // Cabang kanan mengalir menyamping ke jari manis bercincin salib / sisi kanan
+  const goalRight = prog => lerp(midX + w*0.008, midX + w*0.052, smooth(clamp01((prog - 0.18)/0.82)));
+
+  const main = walkSurface(surf, tip, goalMain, yEnd, step, h*0.045, w*0.0025, 0);
+  const leftBranch = walkSurface(surf, main[Math.max(1, Math.floor(main.length*0.18))], goalLeft, yEnd, step, h*0.05, w*0.0035, 1.8);
+  const rightBranch = walkSurface(surf, main[Math.max(2, Math.floor(main.length*0.36))], goalRight, yEnd, step, h*0.05, w*0.0035, 3.9);
 
   const group = new THREE.Group();
   rig.add(group);
   const streams = [
-    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.65, 5.2),
-    makeStream(branch(0.14, -1, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.72, 2, 4.0, 4.6),
-    makeStream(branch(0.30, 1, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.6, 4, 5.5, 3.3),
+    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0*1.08, 0, 2.55, 5.2, bloodMat),
+    makeStream(leftBranch.map(q => ({ p: q.p.clone(), n: q.n })), r0*0.78, 1.8, 3.65, 4.7, bloodMat),
+    makeStream(rightBranch.map(q => ({ p: q.p.clone(), n: q.n })), r0*0.72, 3.9, 4.9, 3.8, wetSheenMat),
   ].filter(Boolean);
 
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
@@ -826,7 +754,7 @@ function buildFlow(srcLocal, tipLocal){
   const end = tip.p.clone().addScaledVector(tip.n, r0*0.65).applyMatrix4(toLocal);
 
   const add = (geo, mat = bloodMat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; group.add(m); return m; };
-  const bud = add(ballGeo), splash = add(ballGeo), splashCore = add(ballGeo, wetSheenMat);
+  const bud = add(ballGeo, wetSheenMat), splash = add(ballGeo, bloodMat), splashCore = add(ballGeo, wetSheenMat);
   bud.position.copy(src);
   splash.position.copy(end);
   splash.quaternion.setFromUnitVectors(FWD, tip.n);
@@ -834,7 +762,7 @@ function buildFlow(srcLocal, tipLocal){
   splashCore.quaternion.setFromUnitVectors(FWD, tip.n);
 
   flow = { group, streams, src, end, r0, bud, splash, splashCore, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
-           falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
+           falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo, wetSheenMat), u: 0, k: 1 })),
            beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })) };
 
   rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
@@ -925,27 +853,22 @@ function updateBlood(dt, dripping, t){
 
 const tmp = new THREE.Vector3();
 
-function autoAnchor(){
-  const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
+function findMiddleFingerNailTip(surf, box){
   const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
-  const x = box.min.x + w * CONFIG.rLetterX;
-  const ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1);
-  let last = null;
-  const step = h / 90, maxLetter = w * 0.22;
-  let firstY = null;
-  for (let y = box.max.y; y > box.min.y; y -= step){
-    let hit = null;
-    for (const dx of [-0.018, 0.012]){
-      ray.set(tmp.set(x + dx*w, y, 20), dir);
-      hit = ray.intersectObject(model, true)[0];
-      if (hit) break;
+  const x = box.min.x + w * CONFIG.middleFingerX;
+  let topHit = null;
+  const step = h / 120;
+  for (let y = box.min.y + h * 0.65; y > box.min.y + h * 0.35; y -= step){
+    for (const dx of [0, -0.008, 0.008, -0.016, 0.016]){
+      const hit = surf.at(x + dx*w, y);
+      if (hit && (!topHit || hit.p.y > topHit.p.y)) topHit = hit;
     }
-    if (hit){ firstY ??= y; last = hit.point.clone(); }
-    if (firstY !== null && (!hit && firstY - y > maxLetter*0.45 || firstY - y > maxLetter)) break;
+    if (topHit && y < topHit.p.y - h*0.02) break;
   }
-  const found = last ? new THREE.Vector3(x, last.y, last.z) : new THREE.Vector3(x, box.min.y + h*0.62, box.max.z);
-  found.z += 0.06;
-  return { pos: rig.worldToLocal(found), spread: w * 0.028 };
+  const found = topHit
+    ? new THREE.Vector3(topHit.p.x, topHit.p.y, topHit.p.z + 0.04)
+    : new THREE.Vector3(x, box.min.y + h*0.48, box.max.z);
+  return { pos: rig.worldToLocal(found), spread: w * 0.024 };
 }
 
 /* ============ AUDIO ============ */
@@ -1060,23 +983,15 @@ function update(dt){
     m.envMapRotation.set(0, s*0.45, s*0.12);
   });
 
-  // Update 2 Bling Rapi Khusus Cincin
-  ringBlings.forEach(r => {
-    const wave = Math.pow(Math.max(0, Math.sin(clock * 1.6 + r.ph + s * 1.2)), 14);
-    const active = Math.min(1, wave * 1.15 + pulse * 0.55) * level * body;
-    r.mat.opacity = active;
-    const sc = r.sc * (0.45 + active * 0.85);
-    r.sp.scale.set(sc, sc, 1);
-  });
-
-  bloodMat.color.set('#520101').multiplyScalar(body);
-  bloodMat.emissive.set('#140000').multiplyScalar(body * (1 + pulse*1.5));
-  bloodMat.envMapIntensity = body * 2.35;
+  // Update darah senada warna huruf R + pantulan basah
+  bloodMat.color.set('#7a0404').multiplyScalar(body);
+  bloodMat.emissive.set('#260101').multiplyScalar(body * (1 + pulse*1.6 + bass*0.5));
+  bloodMat.envMapIntensity = body * 2.75;
   bloodMat.clearcoat = Math.max(0.001, body);
 
-  wetSheenMat.color.set('#8f0303').multiplyScalar(body);
-  wetSheenMat.emissive.set('#220000').multiplyScalar(body * (1 + pulse*1.8));
-  wetSheenMat.envMapIntensity = body * 2.8;
+  wetSheenMat.color.set('#b80808').multiplyScalar(body);
+  wetSheenMat.emissive.set('#3b0202').multiplyScalar(body * (1 + pulse*2.0 + bass*0.6));
+  wetSheenMat.envMapIntensity = body * 3.2;
 
   const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
@@ -1131,7 +1046,6 @@ async function exportVideo60FPS() {
   $('panel').classList.add('hidden');
 
   const glCanvas = renderer.domElement;
-  // Kanvas 2D perantara agar Safari meng-encode frame Rec.709 solid (anti layar hitam di TikTok)
   const bridge = document.createElement('canvas');
   bridge.width = glCanvas.width;
   bridge.height = glCanvas.height;
@@ -1254,7 +1168,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!locked) showUI();
 });
 
-const SAVE_KEY = 'berlin-blood-v3';
+const SAVE_KEY = 'berlin-blood-v4';
 let calibSource = null;
 function calibrate(e){
   const r = renderer.domElement.getBoundingClientRect();
@@ -1263,7 +1177,7 @@ function calibrate(e){
   const hit = ray.intersectObject(model, true)[0];
   if (!hit) return toast('Klik tepat pada objek.');
   const p = rig.worldToLocal(hit.point.clone()); p.z += 0.03;
-  if (!calibSource){ calibSource = p; return toast('Sekarang klik ujung jari yang menyentuh R.', 8000); }
+  if (!calibSource){ calibSource = p; return toast('Sekarang klik kuku/ujung jari tengah yang bercincin.', 8000); }
   buildFlow(calibSource, p);
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({ s: calibSource.toArray(), t: p.toArray() })); } catch {}
   calibSource = null; calibrating = false;
@@ -1277,7 +1191,7 @@ addEventListener('keydown', e => {
   else if (k === 'r') replay();
   else if (k === 'm') toggleMusic();
   else if (k === ' '){ e.preventDefault(); $('bPause').click(); }
-  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik bagian bawah huruf R.', 8000); }
+  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik titik tetesan di atas jari tengah.', 8000); }
   else if (k === 'x'){ try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); }
 });
 
