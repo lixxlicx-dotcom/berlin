@@ -15,9 +15,6 @@
   body.full #stage{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto}
   #stage canvas{display:block;width:100%!important;height:100%!important}
 
-  .star{position:absolute;pointer-events:none;transform:translate(-50%,-50%);opacity:0;
-    filter:drop-shadow(0 0 3px rgba(255,255,255,.45))}
-
   #endTitle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;
     font-family:"Cinzel","Times New Roman",serif;font-weight:400;font-size:5cqw;letter-spacing:1.1em;padding-left:1.1em;
     color:#e9e9ef;text-shadow:0 0 12px rgba(255,26,26,.9),0 0 34px rgba(153,0,0,.8)}
@@ -96,7 +93,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -105,17 +101,15 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /* ============ PENGATURAN CEPAT ============ */
 const CONFIG = {
-  textWidth: 0.72,      // lebar tulisan terhadap lebar frame (sesuai video referensi)
-  bottomBleed: 0.03,    // bagian pergelangan yang terpotong di bawah frame
-  topLimit: 0.85,       // batas atas objek (0 = dasar frame, 1 = puncak)
-  offsetY: 0,           // geser manual naik (+) / turun (-)
+  textWidth: 0.68,      // lebar tulisan terhadap lebar frame
+  bottomBleed: -0.02,   // dinaikkan sedikit agar gelang di pergelangan tangan terlihat jelas
+  topLimit: 0.90,       // batas atas objek agar teks BERLIN tetap aman di dalam frame
+  offsetY: 0.36,        // dorongan naik ekstra ke atas untuk menampakkan gelang
   swayPeriod: 5.6,      // detik per satu ayunan penuh
   exposure: 1.0,        // kecerahan keseluruhan
-  cloudDensity: 1.0,    // ketebalan awan
+  cloudDensity: 1.15,   // ketebalan awan realistis
   flare: 1.0,           // kekuatan sinar matahari & lens glare
   rLetterX: 0.42,       // posisi huruf R dari tepi kiri tulisan (0..1)
-  // paksa jenis material jika deteksi otomatis salah, mis. { 'Material.001': 'skin' }
-  // jenis: 'skin' | 'chrome' | 'red' | 'asli'
   materials: {},
   rotY: 0,              // arah hadap model; 0 = tulisan terbaca normal
 };
@@ -155,19 +149,19 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 function studioEnvironment(){
   const room = new THREE.Scene();
   room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.006, 0.007), side: THREE.BackSide })));
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.015, 0.008, 0.009), side: THREE.BackSide })));
   const panel = (w, h, pos, rgb) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
   };
-  panel(16, 1.1, [0, 7, 6],    [5, 4.8, 4.6]);    // strip atas
-  panel(1.2, 11, [-9, 1, 4],   [3, 3, 3.3]);      // strip kiri
-  panel(0.7, 9,  [8, 2, 6],    [4, 3.4, 3]);      // strip kanan
-  panel(14, 3,   [0, -1, 10],  [0.22, 0.2, 0.22]);// pantulan depan redup
-  panel(18, 2.5, [0, -7, 3],   [1.6, 0.05, 0.03]);// lantai merah
-  panel(5, 8,    [9, 0, -4],   [2.2, 0.02, 0.02]);
-  panel(5, 8,    [-9, 0, -4],  [1.4, 0.01, 0.01]);
+  panel(16, 1.2, [0, 7, 6],    [5.5, 5.2, 5.0]);
+  panel(1.3, 11, [-9, 1, 4],   [3.4, 3.4, 3.8]);
+  panel(0.8, 9,  [8, 2, 6],    [4.4, 3.8, 3.4]);
+  panel(14, 3,   [0, -1, 10],  [0.26, 0.24, 0.26]);
+  panel(18, 2.5, [0, -7, 3],   [1.8, 0.06, 0.04]);
+  panel(5, 8,    [9, 0, -4],   [2.4, 0.02, 0.02]);
+  panel(5, 8,    [-9, 0, -4],  [1.6, 0.01, 0.01]);
   return pmrem.fromScene(room, 0.015).texture;
 }
 const envTex = studioEnvironment();
@@ -184,13 +178,12 @@ controls.maxPolarAngle = Math.PI * 0.65;
 controls.saveState();
 
 /* ============ LAMPU ============ */
-// Directional light: kekuatannya tidak tergantung ukuran model
-const hemi = new THREE.HemisphereLight('#ffe6e0', '#500306', 0.35);
-const key  = new THREE.DirectionalLight('#fff0e8', 1.7); key.position.set(-4, 2.5, 5);
-const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.6); rimRight.position.set(5, 1, -3);
-const rimLeft  = new THREE.DirectionalLight('#990000', 2.2); rimLeft.position.set(-5, 0.5, -3);
-const under    = new THREE.DirectionalLight('#ff1a1a', 0.7); under.position.set(0, -5, 1);
-const sun      = new THREE.DirectionalLight('#ffd9b8', 1.0); sun.position.set(5, 6, 3);
+const hemi = new THREE.HemisphereLight('#ffe6e0', '#500306', 0.38);
+const key  = new THREE.DirectionalLight('#fff0e8', 1.75); key.position.set(-4, 2.5, 5);
+const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.7); rimRight.position.set(5, 1, -3);
+const rimLeft  = new THREE.DirectionalLight('#990000', 2.3); rimLeft.position.set(-5, 0.5, -3);
+const under    = new THREE.DirectionalLight('#ff1a1a', 0.75); under.position.set(0, -5, 1);
+const sun      = new THREE.DirectionalLight('#ffd9b8', 1.1); sun.position.set(5, 6, 3);
 scene.add(hemi, key, rimRight, rimLeft, under, sun);
 
 /* ============ LATAR + KABUT ============ */
@@ -218,13 +211,11 @@ const bgMat = new THREE.ShaderMaterial({
       vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
       float y = vUv.y;
       float smoke = fbm(vec2(p.x*1.8 + uSway*0.05 - uTime*0.02, y*2.4 - uTime*0.035));
-      // fase gelap: hitam di atas, pendar merah di tengah-bawah
       vec2 c = vec2(sin(uTime*0.27)*0.07 - 0.02, 0.13);
       vec2 e = (p - c) / vec2(0.46, 0.36);
       float g = exp(-dot(e, e));
       vec3 dark = vec3(0.028,0.003,0.007) + vec3(0.80,0.06,0.02)*g;
       dark += vec3(0.16,0.03,0.07)*exp(-dot((p-vec2(-0.45,0.45))*2.6, (p-vec2(-0.45,0.45))*2.6));
-      // fase mekar: merah menyala, putih kemerahan di bawah
       vec3 bright = mix(vec3(0.95,0.60,0.55), vec3(0.96,0.27,0.19), smoothstep(0.02,0.24,y));
       bright = mix(bright, vec3(0.74,0.05,0.01), smoothstep(0.2,0.55,y));
       bright = mix(bright, vec3(0.38,0.012,0.0), smoothstep(0.55,1.0,y));
@@ -232,7 +223,6 @@ const bgMat = new THREE.ShaderMaterial({
       vec3 col = mix(dark, bright, uWarm);
       col *= 0.86 + smoke*0.3;
       col *= uLevel * (1.0 + uBass*0.25 + uPulse*0.3);
-      // crimson eclipse: meredup dari pinggir ke tengah
       float radius = mix(1.7, 0.0, uEclipse);
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
@@ -242,33 +232,74 @@ const bgMat = new THREE.ShaderMaterial({
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ---- Awan: 4 lapis soft particle ---- */
+/* ---- Awan Realistis: FBM Organic Cloud Texture ---- */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
-function puffTexture(seed){
-  const R = seeded(seed), S = 256;
+function realisticCloudTexture(seed){
+  const S = 256;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
-  for (let i = 0; i < 90; i++){
-    const a = R()*Math.PI*2, d = Math.sqrt(R());
-    const r = 10 + R()*30;
-    const x = S/2 + Math.cos(a)*d*78, y = S/2 + Math.sin(a)*d*48;
-    const shade = Math.round(255 - (y/S)*150 - R()*40);        // atas terang, bawah teduh
-    const grd = g.createRadialGradient(x, y, 0, x, y, r);
-    grd.addColorStop(0, `rgba(${shade},${shade},${shade},0.5)`);
-    grd.addColorStop(0.6, `rgba(${shade},${shade},${shade},0.22)`);
-    grd.addColorStop(1, `rgba(${shade},${shade},${shade},0)`);
-    g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI*2); g.fill();
+  const img = g.createImageData(S, S);
+  const d = img.data;
+
+  const hash2 = (x, y) => {
+    const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+    return h - Math.floor(h);
+  };
+  const vnoise = (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+    const c1 = hash2(ix, iy + 1), d1 = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c1 - a) * uy + (a - b - c1 + d1) * ux * uy;
+  };
+  const fbm = (x, y) => {
+    let val = 0, amp = 0.52, freq = 1.0;
+    for (let o = 0; o < 5; o++) {
+      val += amp * vnoise(x * freq, y * freq);
+      freq *= 2.04; amp *= 0.49;
+    }
+    return val;
+  };
+
+  for (let py = 0; py < S; py++) {
+    const ny = (py / S) * 2 - 1;
+    for (let px = 0; px < S; px++) {
+      const nx = (px / S) * 2 - 1;
+      // Bentuk gumpalan awan melebar (ellipsoid lembut)
+      const dist = Math.hypot(nx * 0.92, ny * 1.25);
+      const mask = Math.max(0, 1 - Math.pow(dist, 1.8));
+      if (mask <= 0.001) continue;
+
+      // Domain warping halus agar serat awan menggulung alami
+      const qx = fbm(px * 0.022, py * 0.022);
+      const qy = fbm(px * 0.022 + 5.2, py * 0.022 + 1.3);
+      const n = fbm(px * 0.024 + qx * 1.4, py * 0.024 + qy * 1.4);
+
+      const density = Math.pow(clamp01((n * 1.25 - 0.18) * mask), 1.35);
+      // Pencahayaan atas awan lebih terang, bagian bawah berbayang halus
+      const topLight = clamp01(0.62 - ny * 0.34 + (n - 0.5) * 0.35);
+      const lum = Math.round(145 + topLight * 110);
+
+      const idx = (py * S + px) * 4;
+      d[idx] = lum;
+      d[idx + 1] = lum;
+      d[idx + 2] = lum;
+      d[idx + 3] = Math.round(density * 195);
+    }
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const puffs = [puffTexture(11), puffTexture(97), puffTexture(511), puffTexture(2029)];
-// z = kedalaman, y = tinggi pusat (fraksi frame), size = lebar puff (fraksi tinggi frame)
+
+const puffs = [realisticCloudTexture(17), realisticCloudTexture(83), realisticCloudTexture(241), realisticCloudTexture(619)];
 const CLOUD_LAYERS = [
-  { z:-3.0, y:0.12,   size:0.42, n:14, a:0.60, speed: 0.10, sway:0.10, dark:[0.55,0.30,0.32], warm:[1.10,0.68,0.64] },
-  { z:-1.4, y:0.055,  size:0.32, n:14, a:0.80, speed:-0.15, sway:0.20, dark:[0.72,0.56,0.57], warm:[1.22,0.92,0.90] },
-  { z: 1.6, y:0.000,  size:0.25, n:15, a:0.92, speed: 0.22, sway:0.32, dark:[0.84,0.77,0.77], warm:[1.30,1.08,1.06] },
-  { z: 2.5, y:-0.040, size:0.28, n:12, a:0.95, speed:-0.30, sway:0.46, dark:[0.92,0.87,0.87], warm:[1.36,1.18,1.16] },
+  { z:-3.0, y:0.10,   size:0.52, n:14, a:0.58, speed: 0.08, sway:0.10, dark:[0.58,0.32,0.34], warm:[1.12,0.70,0.66] },
+  { z:-1.4, y:0.045,  size:0.42, n:15, a:0.78, speed:-0.13, sway:0.20, dark:[0.76,0.60,0.61], warm:[1.24,0.95,0.93] },
+  { z: 1.6, y:-0.015, size:0.34, n:16, a:0.88, speed: 0.19, sway:0.32, dark:[0.88,0.82,0.82], warm:[1.32,1.12,1.10] },
+  { z: 2.5, y:-0.055, size:0.36, n:14, a:0.92, speed:-0.25, sway:0.46, dark:[0.95,0.90,0.90], warm:[1.38,1.20,1.18] },
 ];
 const cloudRand = seeded(4242);
 CLOUD_LAYERS.forEach((L, li) => {
@@ -279,31 +310,96 @@ CLOUD_LAYERS.forEach((L, li) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     m.renderOrder = L.z < 0 ? 1 + li : 10 + li;
     scene.add(m);
-    return { m, u: (i + cloudRand()*0.7) / L.n, dy: (cloudRand()-0.5)*0.11,
-             k: 0.6 + cloudRand()*0.9, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
+    return { m, u: (i + cloudRand()*0.7) / L.n, dy: (cloudRand()-0.5)*0.09,
+             k: 0.75 + cloudRand()*0.75, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
   });
 });
 function updateClouds(t, s, level, warm, eclipse, sink){
   const wide = Math.max(1, shared.uAspect.value / (16/9));
   const vis = smooth(clamp01(level*1.6)) * (1 - smooth(range(eclipse, 0.35, 0.95)));
   CLOUD_LAYERS.forEach(L => {
-    const span = L.halfW * 1.3 * wide;
+    const span = L.halfW * 1.35 * wide;
     L.items.forEach(c => {
-      const u = ((c.u + t * L.speed / (span*2)) % 1 + 1) % 1;       // bergulir terus
-      const edge = smooth(clamp01(Math.min(u, 1-u) / 0.09));
-      const size = L.size * L.halfH * 2 * c.k * (1 + 0.09*Math.sin(t*0.7 + c.ph));
-      const rise = (L.y + c.dy + 0.018*Math.sin(t*0.9 + c.ph*2) + sink*0.07) * L.halfH * 2;
-      c.m.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);   // parallax berlawanan
-      c.m.scale.set(size*1.35*c.flip, size, 1);
-      c.m.rotation.z = 0.22*Math.sin(t*0.33 + c.ph);                          // gulungan awan
+      const u = ((c.u + t * L.speed / (span*2)) % 1 + 1) % 1;
+      const edge = smooth(clamp01(Math.min(u, 1-u) / 0.12));
+      const size = L.size * L.halfH * 2 * c.k * (1 + 0.08*Math.sin(t*0.65 + c.ph));
+      const rise = (L.y + c.dy + 0.015*Math.sin(t*0.85 + c.ph*2) + sink*0.07) * L.halfH * 2;
+      c.m.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);
+      c.m.scale.set(size*1.55*c.flip, size*0.95, 1);
+      c.m.rotation.z = 0.14*Math.sin(t*0.3 + c.ph);
       c.m.material.opacity = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
-      const l = 0.35 + 0.65*level;
+      const l = 0.38 + 0.62*level;
       c.m.material.color.setRGB(
         lerp(L.dark[0], L.warm[0], warm)*l, lerp(L.dark[1], L.warm[1], warm)*l, lerp(L.dark[2], L.warm[2], warm)*l,
         THREE.SRGBColorSpace);
     });
   });
 }
+
+/* ============ BINTANG 4 SUDUT 3D (THREE.JS MESH) ============ */
+function createStar3DGeometry() {
+  const shape = new THREE.Shape();
+  const rY = 1.0, rX = 0.78, pinch = 0.14;
+  shape.moveTo(0, rY);
+  shape.quadraticCurveTo(pinch, pinch, rX, 0);
+  shape.quadraticCurveTo(pinch, -pinch, 0, -rY);
+  shape.quadraticCurveTo(-pinch, -pinch, -rX, 0);
+  shape.quadraticCurveTo(-pinch, pinch, 0, rY);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    steps: 1,
+    bevelSize: 0.045,
+    bevelThickness: 0.055
+  });
+  geo.center();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const starGeo3D = createStar3DGeometry();
+const starBodyMat = new THREE.MeshPhysicalMaterial({
+  color: '#1b1b22',
+  metalness: 1.0,
+  roughness: 0.08,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.05,
+  envMap: envTex,
+  envMapIntensity: 2.2,
+  transparent: true,
+  opacity: 0
+});
+const starEdgeMat = new THREE.LineBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0
+});
+
+// [x, y, z, scale, phase, spinSpeed] dalam koordinat dunia 3D
+const starSpecs3D = [
+  [-3.25,  1.88, -1.2, 0.34, 0.0,  1.35], // kiri atas
+  [ 2.58,  1.92, -1.8, 0.17, 1.7, -1.65], // kanan atas kecil
+  [ 3.30, -0.72,  0.4, 0.42, 3.1,  1.15]  // kanan bawah
+];
+
+const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+
+  const mat = starBodyMat.clone();
+  const mesh = new THREE.Mesh(starGeo3D, mat);
+  mesh.scale.setScalar(sc);
+
+  const eMat = starEdgeMat.clone();
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(starGeo3D, 22), eMat);
+  mesh.add(edges);
+
+  group.add(mesh);
+  scene.add(group);
+  return { group, mesh, mat, eMat, basePos: new THREE.Vector3(x, y, z), sc, ph, spd };
+});
 
 /* ============ POST PROCESSING ============ */
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
@@ -322,16 +418,13 @@ const grain = new ShaderPass({
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
-      // sinar matahari dari pojok kanan atas, menyapu mengikuti ayunan
       vec2 src = vec2(uAspect*0.47 + uSway*0.07, 1.06);
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
       float rays = pow(0.5 + 0.5*sin(a*23.0 + uSway*2.2 + uTime*0.35), 5.0)
                  + 0.7*pow(0.5 + 0.5*sin(a*41.0 - uTime*0.5 + 2.0), 9.0);
       vec3 light = vec3(1.0,0.72,0.60) * (rays*0.22*exp(-r*1.5) + exp(-r*r*14.0)*0.55);
-      // garis anamorphic tipis
       light += vec3(0.85,0.30,0.30) * 0.11 * exp(-pow((vUv.y-0.50)*70.0, 2.0)) * (0.6 + 0.4*sin(p.x*2.0 + uTime*0.6));
       light += vec3(0.95,0.35,0.28) * 0.09 * exp(-pow((vUv.y-0.35)*95.0, 2.0)) * smoothstep(-0.2,0.8,p.x + uSway*0.2);
-      // busur pelangi lensa di sisi kiri
       float ring = (length(p - vec2(0.12 + uSway*0.03, 0.45)) - 0.95) * 24.0;
       vec3 rainbow = vec3(exp(-pow(ring-0.8,2.0)), exp(-pow(ring,2.0)), exp(-pow(ring+0.8,2.0)));
       light += rainbow * 0.13 * smoothstep(-0.3,-0.75,p.x);
@@ -345,32 +438,16 @@ const grain = new ShaderPass({
 });
 composer.addPass(grain);
 
-/* ============ BINTANG 4 SUDUT ============ */
-const starSpec = [ [14,10,7.4,0.0], [78.5,9.5,3.4,1.7], [86,65,9.2,3.1] ]; // x%, y%, lebar cqw, fase
-const stars = starSpec.map(([x, y, size, ph], i) => {
-  const el = document.createElement('div');
-  el.className = 'star';
-  el.style.cssText = `left:${x}%;top:${y}%;width:${size}cqw;height:${size*1.25}cqw`;
-  el.innerHTML = `<svg viewBox="-50 -62 100 124" width="100%" height="100%" overflow="visible">
-    <defs><linearGradient id="sg${i}" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#d8d8e0"/><stop offset=".45" stop-color="#77777f"/>
-      <stop offset=".5" stop-color="#050506"/><stop offset="1" stop-color="#26262c"/></linearGradient></defs>
-    <path d="M-3-62C-1-22 9-6 50-2C11 3 4 18 3 62C-3 22-10 7-50 3C-12-3-5-18-3-62Z" fill="url(#sg${i})" stroke="#f4f4ff" stroke-width="1.1"/>
-    <path d="M-3-62L0 0L-50 3C-12-3-5-18-3-62Z" fill="#fff" opacity=".35"/></svg>`;
-  stage.appendChild(el);
-  return { el, ph };
-});
-
 /* ============ GROUP UTAMA ============ */
-const rig = new THREE.Group();        // group utama (ayunan, naik, tenggelam)
-rig.position.y = PIVOT_Y;             // pivot di pergelangan
+const rig = new THREE.Group();
+rig.position.y = PIVOT_Y;
 scene.add(rig);
-const fitGroup = new THREE.Group();   // skala + posisi komposisi
+const fitGroup = new THREE.Group();
 rig.add(fitGroup);
 
 const fx = { uBody:{value:1}, uRim:{value:1} };
 let model = null;
-const styled = [];   // { m, kind, env }
+const styled = [];
 
 function patchMaterial(m, rim){
   const strength = { value: rim };
@@ -389,7 +466,6 @@ function patchMaterial(m, rim){
   m.needsUpdate = true;
 }
 
-/* warna rata-rata material (tekstur x warna), dalam sRGB */
 function averageColor(m){
   const c = m.color.clone().convertLinearToSRGB();
   const img = m.map?.image;
@@ -441,7 +517,7 @@ function setupMaterials(root){
     } else if (kind === 'chrome'){
       m.metalness = 1; m.roughness = 0.07; m.metalnessMap = null; m.roughnessMap = null;
       const c = averageColor(m);
-      if (c.r + c.g + c.b < 1.2){ m.map = null; m.color.set('#8b8b93'); }  // hitam-perak
+      if (c.r + c.g + c.b < 1.2){ m.map = null; m.color.set('#8b8b93'); }
       env = 1.25; rim = 0.45;
     } else if (kind === 'red'){
       m.metalness = 0.75; m.roughness = 0.16; m.metalnessMap = null;
@@ -449,11 +525,10 @@ function setupMaterials(root){
     } else {
       m.roughness = Math.max(m.roughness, 0.25); env = 0.6;
     }
-    m.envMap = envTex; m.envMapIntensity = env;   // diatur per material
+    m.envMap = envTex; m.envMapIntensity = env;
     patchMaterial(m, rim);
     styled.push({ m, kind, env });
   });
-  console.table(styled.map(x => ({ material: x.m.name, jenis: x.kind })));
 }
 
 function sampleVertices(root, max = 6000){
@@ -469,7 +544,6 @@ function sampleVertices(root, max = 6000){
   return pts;
 }
 
-/* Skala & posisi dihitung dari proyeksi kamera, jadi ukuran asli .glb tidak berpengaruh */
 function fitModel(){
   rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
   fitGroup.position.set(0, 0, 0); fitGroup.scale.setScalar(1);
@@ -477,7 +551,7 @@ function fitModel(){
   const box = new THREE.Box3().setFromPoints(sampleVertices(model));
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
   model.position.sub(center);
-  const pts = sampleVertices(model);   // koordinat terpusat
+  const pts = sampleVertices(model);
 
   const cam = new THREE.PerspectiveCamera(FOV, 16/9, 0.1, 100);
   cam.position.set(0, 0, CAM_Z); cam.updateMatrixWorld();
@@ -495,22 +569,22 @@ function fitModel(){
     let b = measure();
     s *= (CONFIG.textWidth * 2) / (b.x1 - b.x0);
     b = measure();
-    y += (-1 - CONFIG.bottomBleed * 2 - b.y0) * VIEW_H / 2;   // pergelangan menempel di bawah
+    y += (-1 - CONFIG.bottomBleed * 2 - b.y0) * VIEW_H / 2;
     b = measure();
     const top = -1 + CONFIG.topLimit * 2;
-    if (b.y1 > top) y -= (b.y1 - top) * VIEW_H / 2;           // jaga BERLIN tetap utuh
+    if (b.y1 > top) y -= (b.y1 - top) * VIEW_H / 2;
   }
   fitGroup.scale.setScalar(s);
   fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D: menetes dari R ke ujung jari, lalu mengalir di permukaan tangan ============ */
+/* ============ DARAH 3D ============ */
 const bloodMat = new THREE.MeshPhysicalMaterial({
   color: '#b00505', emissive: '#2a0000', envMap: envTex, roughness: 0.05, metalness: 0.1,
   clearcoat: 1, clearcoatRoughness: 0.03, transmission: 0.25, ior: 1.4, thickness: 0.15
 });
-const dropGeo = (() => {   // tetesan bulat memanjang
+const dropGeo = (() => {
   const p = [];
   for (let i = 0; i <= 10; i++){ const a = -Math.PI/2 + (i/10)*Math.PI/2; p.push(new THREE.Vector2(Math.max(0, Math.cos(a)), Math.sin(a))); }
   for (let i = 1; i <= 12; i++){ const u = i/12; p.push(new THREE.Vector2(Math.max(0, Math.pow(Math.cos(u*Math.PI/2), 1.7)), u*2.1)); }
@@ -520,7 +594,6 @@ const ballGeo = new THREE.SphereGeometry(1, 20, 16);
 const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 let flow = null;
 
-/* Indeks segitiga pada grid x-y: cepat mencari permukaan terdepan di titik (x, y) */
 function surfaceIndex(meshes){
   const tris = [], verts = [];
   meshes.forEach(m => {
@@ -564,7 +637,6 @@ function surfaceIndex(meshes){
   return { at, verts, box };
 }
 
-/* Jalur yang menempel pada kontur tangan, dari titik awal turun ke pergelangan */
 function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
   const pts = [start];
   let x = start.p.x, z = start.p.z, miss = 0;
@@ -589,7 +661,7 @@ function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
 
 function makeStream(pts, r0, phase, start, dur){
   if (pts.length < 4) return null;
-  for (let pass = 0; pass < 3; pass++)     // haluskan jalur
+  for (let pass = 0; pass < 3; pass++)
     for (let i = 1; i < pts.length - 1; i++){
       pts[i].p.x = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
       pts[i].p.z = Math.max(pts[i].p.z, (pts[i-1].p.z + 2*pts[i].p.z + pts[i+1].p.z) / 4);
@@ -605,7 +677,7 @@ function makeStream(pts, r0, phase, start, dur){
     for (let i = 0; i <= radial; i++){
       const k = j*(radial+1) + i;
       v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(radiusAt(u));
-      v.addScaledVector(n, -v.dot(n)*0.45).add(center);     // pipih seperti cairan di kulit
+      v.addScaledVector(n, -v.dot(n)*0.45).add(center);
       pos.setXYZ(k, v.x, v.y, v.z);
     }
   }
@@ -616,7 +688,6 @@ function makeStream(pts, r0, phase, start, dur){
   return { curve, mesh, head, seg, radial, radiusAt, start, dur, p: 0 };
 }
 
-/* srcLocal / tipLocal (opsional) = titik kalibrasi manual dalam koordinat rig */
 function buildFlow(srcLocal, tipLocal){
   const savedPos = rig.position.clone(), savedRot = rig.rotation.clone();
   rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true);
@@ -637,7 +708,7 @@ function buildFlow(srcLocal, tipLocal){
   if (tipLocal){
     const q = rig.localToWorld(tipLocal.clone());
     tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
-  } else if (skin.length){              // ujung jari = titik kulit tertinggi
+  } else if (skin.length){
     const top = surf.verts.reduce((a, b) => b.y > a.y ? b : a);
     for (let k = 1; k <= 6 && !tip; k++) tip = surf.at(top.x, top.y - step*0.5*k);
   }
@@ -652,7 +723,6 @@ function buildFlow(srcLocal, tipLocal){
     source.z = tip.p.z + r0*1.5;
   }
 
-  // pusat pergelangan: rata-rata bagian terbawah kulit
   const low = surf.verts.filter(v => v.y < surf.box.min.y + (surf.box.max.y - surf.box.min.y)*0.15);
   const wristX = skin.length && low.length ? low.reduce((a, v) => a + v.x, 0)/low.length : tip.p.x;
   const yEnd = full.min.y + h*0.015;
@@ -668,7 +738,6 @@ function buildFlow(srcLocal, tipLocal){
     makeStream(branch(0.30, 1, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.6, 4, 5.5, 3.3),
   ].filter(Boolean);
 
-  // semua koordinat dibuat saat rig diam = dipindah ke ruang lokal rig
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
   streams.forEach(s => {
     s.mesh.geometry.applyMatrix4(toLocal);
@@ -741,7 +810,6 @@ function updateBlood(dt, dripping, t){
     }
     if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.45, 0.85); }
   }
-  // gumpalan yang membesar di bawah huruf R
   const grow = 1 - clamp01(flow.timer / flow.period);
   bud.visible = dripping;
   bud.scale.set(r0*(0.9 + grow*0.9), r0*(0.8 + grow*1.7), r0*(0.9 + grow*0.9));
@@ -756,7 +824,6 @@ function updateBlood(dt, dripping, t){
     const r = r0*1.25*d.k;
     d.m.scale.set(r, r*(1.1 + d.u*0.9), r);
   });
-  // genangan kecil di ujung jari
   const wet = smooth(range(t, 2.55, 3.4));
   splash.visible = wet > 0;
   const sp = r0 * wet * (1 + flow.hit*0.35);
@@ -776,7 +843,6 @@ function updateBlood(dt, dripping, t){
 
 const tmp = new THREE.Vector3();
 
-/* Cari titik bawah huruf R */
 function autoAnchor(){
   const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
@@ -799,7 +865,7 @@ function autoAnchor(){
     let firstY = null;
     for (let y = box.max.y; y > box.min.y; y -= step){
       let hit = null;
-      for (const dx of [-0.018, 0.012]){        // dua kolom: kaki kiri & badan R
+      for (const dx of [-0.018, 0.012]){
         ray.set(tmp.set(x + dx*w, y, 20), dir);
         hit = ray.intersectObject(model, true)[0];
         if (hit) break;
@@ -830,7 +896,6 @@ async function toggleMusic(){
   if (audioFailed){ toast('music.mp3 tidak ditemukan. Pilih file audio.'); $('musicFile').click(); return; }
   if (!audio.paused){ audio.pause(); }
   else {
-    // Di file:// audio lokal bisa dibisukan oleh Web Audio, jadi analyser hanya lewat http(s)/blob
     if (location.protocol !== 'file:' || audio.src.startsWith('blob:')) initAudio();
     try { await actx?.resume(); await audio.play(); }
     catch { toast('Audio gagal diputar. Pilih file audio.'); $('musicFile').click(); }
@@ -876,21 +941,19 @@ function update(dt){
   const level = smooth(intro);
   const sink = film ? easeInOut(range(t, 9.15, 10.85)) : 0;
   const eclipse = film ? smooth(range(t, 9.0, 10.65)) : 0;
-  const warm = smooth(range(t, 4.6, 6.4));   // gelap -> merah mekar, seperti video
+  const warm = smooth(range(t, 4.6, 6.4));
 
   if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
   if (film && !seq.heavy && t >= 9.0){ seq.heavy = true; burst(26); }
   const age = t - seq.pulseAt;
   const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
 
-  // Ayunan: satu gelombang sin untuk objek DAN kabut (parallax berlawanan arah)
   const s = Math.sin(clock * Math.PI * 2 / CONFIG.swayPeriod);
   rig.rotation.y = s * THREE.MathUtils.degToRad(10);
-  rig.rotation.z = -s * THREE.MathUtils.degToRad(2.5);   // + s = miring ke kanan
+  rig.rotation.z = -s * THREE.MathUtils.degToRad(2.5);
   const float = Math.sin(clock * 1.25) * 0.035;
   rig.position.y = PIVOT_Y + float - (1 - easeOutCubic(intro)) * 3.6 - sink * 4.3;
 
-  // Dolly tanpa mengganggu rotasi manual OrbitControls
   let dolly = lerp(1.16, 1, easeOutCubic(intro));
   if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 9, 11)));
   camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
@@ -898,7 +961,7 @@ function update(dt){
   controls.update();
 
   shared.uTime.value = clock;
-  shared.uSway.value = s;          // di shader: pola bergeser ke kiri saat s > 0
+  shared.uSway.value = s;
   shared.uLevel.value = level;
   shared.uEclipse.value = eclipse;
   shared.uBass.value = bass;
@@ -913,18 +976,17 @@ function update(dt){
 
   const lamp = level * (1 - eclipse*0.85) * rimOut;
   const beat = 1 + bass*0.9 + pulse*1.8;
-  rimRight.intensity = 2.6 * lamp * beat;
-  rimLeft.intensity  = 2.2 * lamp * beat;
-  under.intensity    = 0.7 * lamp * (1 + warm);
-  key.intensity  = 1.7 * level * body;
-  hemi.intensity = 0.35 * level * body;
-  // sapuan matahari: bergerak di atas objek seirama ayunan
+  rimRight.intensity = 2.7 * lamp * beat;
+  rimLeft.intensity  = 2.3 * lamp * beat;
+  under.intensity    = 0.75 * lamp * (1 + warm);
+  key.intensity  = 1.75 * level * body;
+  hemi.intensity = 0.38 * level * body;
   sun.position.set(2.5 - s*5.5, 6, 3);
   sun.intensity = (0.7 + 0.6*Math.max(0, Math.sin(clock*0.8))) * level * body;
   const envK = (0.08 + 0.92*level) * body * (1 + bass*0.3);
   styled.forEach(({ m, env }) => {
     m.envMapIntensity = env * envK;
-    m.envMapRotation.set(0, s*0.45, s*0.12);   // kilau berjalan di krom & cincin
+    m.envMapRotation.set(0, s*0.45, s*0.12);
   });
 
   bloodMat.color.set('#b00505').multiplyScalar(body);
@@ -940,16 +1002,28 @@ function update(dt){
   grain.uniforms.uSway.value = s;
   grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.65*warm);
 
+  // Update Bintang 3D Asli
   const starAlpha = smooth(range(t, 1.2, 2.6)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
-  stars.forEach(({ el, ph }) => {
-    const tw = 0.5 + 0.5*Math.sin(clock*1.9 + ph);
-    const glint = Math.pow(Math.max(0, Math.sin(clock*0.9 + ph*2)), 24);
-    el.style.opacity = starAlpha * (0.8 + 0.2*tw);
-    const spin = Math.cos(clock*1.1 + ph);                       // berputar seperti bintang 3D
-    el.style.transform = `translate(-50%,-50%) rotate(${Math.sin(clock*0.5 + ph)*10}deg) scale(${(0.9 + tw*0.1 + bass*0.4) * (0.2 + 0.8*Math.abs(spin))}, ${0.9 + tw*0.1 + bass*0.4})`;
+  stars3D.forEach(st => {
+    const tw = 0.88 + 0.12 * Math.sin(clock * 2.1 + st.ph) + bass * 0.35 + pulse * 0.25;
+    st.group.visible = starAlpha > 0.01;
+    st.mat.opacity = starAlpha * 0.96;
+    st.eMat.opacity = starAlpha * (0.65 + 0.35 * Math.sin(clock * 3.0 + st.ph));
+    st.mat.envMapIntensity = (2.0 + bass * 2.5 + pulse * 3.0) * starAlpha;
+    st.mat.envMapRotation.set(0, s * 0.5, 0);
+
+    // Rotasi 3D penuh + gerakan parallax mengikuti ayunan
+    st.mesh.rotation.y = clock * st.spd + st.ph;
+    st.mesh.rotation.z = Math.sin(clock * 0.6 + st.ph) * 0.16;
+    st.mesh.rotation.x = Math.cos(clock * 0.45 + st.ph) * 0.12;
+    st.mesh.scale.setScalar(st.sc * tw);
+    st.group.position.set(
+      st.basePos.x - s * 0.24,
+      st.basePos.y + Math.sin(clock * 1.1 + st.ph) * 0.06,
+      st.basePos.z
+    );
   });
 
-  // Judul penutup: muncul 10.25 lalu pudar habis tepat di 11.0
   $('endTitle').style.opacity = film ? smooth(range(t, 10.2, 10.55)) * (1 - smooth(range(t, 10.65, 11))) : 0;
   grain.uniforms.uTime.value = clock;
   grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 10.7, 10.95)) : 1;
@@ -1001,7 +1075,6 @@ document.addEventListener('fullscreenchange', () => {
   resize();
 });
 
-/* Ketuk = ledakan darah; geser = putar kamera */
 let down = null, lastTap = 0, calibrating = false;
 renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 renderer.domElement.addEventListener('pointerup', e => {
@@ -1017,7 +1090,6 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!locked) showUI();
 });
 
-/* Kalibrasi titik tetesan: tekan C lalu klik bagian bawah huruf R */
 const SAVE_KEY = 'berlin-blood-v3';
 let calibSource = null;
 function calibrate(e){
@@ -1053,7 +1125,6 @@ function resize(){
   renderer.setSize(w, h, false);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(w, h);
-  // Komposisi 16:9 selalu utuh, dasar frame tetap sejajar dasar layar
   const a = w / h, fw = a > 16/9 ? h*16/9 : w, fh = a > 16/9 ? h : w*9/16;
   camera.aspect = 16/9;
   camera.setViewOffset(fw, fh, (fw - w)/2, fh - h, w, h);
