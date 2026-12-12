@@ -20,23 +20,31 @@
     color:#e9e9ef;text-shadow:0 0 12px rgba(255,26,26,.9),0 0 34px rgba(153,0,0,.8)}
 
   #panel{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;
-    width:min(94vw,640px);padding:12px;border-radius:18px;
-    background:linear-gradient(160deg,rgba(40,10,14,.55),rgba(5,5,8,.62));
+    width:min(95vw,700px);padding:12px;border-radius:18px;
+    background:linear-gradient(160deg,rgba(40,10,14,.58),rgba(5,5,8,.68));
     border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 40px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12);
     backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
     transition:opacity .35s,transform .35s}
   #panel.hidden{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(14px)}
-  .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-  button,.filebtn{font:600 11px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2f2f5;cursor:pointer;
-    padding:10px 13px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06)}
+  .row{display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
+  button,.filebtn{font:600 10.5px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2f2f5;cursor:pointer;
+    padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);transition:all .2s}
   button:hover,.filebtn:hover{background:rgba(255,26,26,.28);border-color:rgba(255,90,90,.6)}
+  button.rec{background:rgba(180,15,25,.45);border-color:rgba(255,80,80,.55)}
+  button:disabled{opacity:.45;cursor:not-allowed}
   #track{height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin:0 4px 6px;position:relative;overflow:hidden}
   #bar{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,#990000,#ff1a1a,#fff)}
   #info{display:flex;justify-content:space-between;font:11px ui-monospace,monospace;opacity:.65;margin:0 4px 10px}
 
   #toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:40;max-width:92vw;padding:10px 14px;border-radius:10px;
-    background:rgba(20,4,6,.88);border:1px solid rgba(255,60,60,.4);font-size:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .3s}
+    background:rgba(20,4,6,.9);border:1px solid rgba(255,60,60,.45);font-size:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .3s}
   #toast.show{opacity:1}
+
+  #recOverlay{position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);
+    display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
+  #recOverlay.active{display:flex}
+  #recPct{font:200 42px/1 ui-monospace,monospace;color:#fff}
+  #recSub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.75}
 
   #loader{position:fixed;inset:0;z-index:30;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .5s;text-align:center;padding:20px}
   #loader.done{opacity:0;pointer-events:none}
@@ -70,9 +78,15 @@
     <button id="bPause">Pause</button>
     <button id="bMode">Mode: 11s</button>
     <button id="bMusic">Play Musik</button>
+    <button id="bExport" class="rec">Download MP4 60FPS</button>
     <button id="bFull">16:9 / Full</button>
     <button id="bHide">Hide UI</button>
   </div>
+</div>
+
+<div id="recOverlay">
+  <div id="recPct">0%</div>
+  <div id="recSub">Merender Video 11 Detik (60 FPS Anti-Lag)...</div>
 </div>
 
 <div id="toast"></div>
@@ -99,16 +113,16 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-/* ============ PENGATURAN CEPAT ============ */
+/* ============ PENGATURAN KOMPOSISI PERSIS VIDEO REFERENSI ============ */
 const CONFIG = {
-  textWidth: 0.56,      // skala pas agar tangan + gelang muat di frame 16:9
-  bottomBleed: -0.14,   // dinaikkan agar pergelangan tangan tidak terpotong di bawah
-  topLimit: 0.98,       // izinkan tulisan BERLIN mendekati tepi atas
-  offsetY: 0.85,        // dorong posisi model ke atas agar gelang ular & manik kelihatan
+  textWidth: 0.59,      // lebar teks & proporsi tangan persis frame video referensi
+  bottomBleed: -0.04,   // gelang ular & manik tampil utuh tepat di atas tepi bawah
+  topLimit: 0.84,       // jarak ruang hitam di atas tulisan BERLIN persis video
+  offsetY: 0.14,        // posisi vertikal presisi
   swayPeriod: 5.6,      // detik per satu ayunan penuh
-  exposure: 0.92,       // nuansa gelap sinematik seperti di video
-  cloudDensity: 1.15,   // ketebalan awan realistis
-  flare: 0.85,          // kekuatan sinar matahari & lens glare
+  exposure: 0.94,       // nuansa gelap sinematik
+  cloudDensity: 1.25,   // awan 3D tebal volumetrik
+  flare: 0.88,          // kekuatan sinar matahari & lens glare
   rLetterX: 0.42,       // posisi huruf R dari tepi kiri tulisan (0..1)
   rotY: 0,              // arah hadap model; 0 = tulisan terbaca normal
 };
@@ -134,7 +148,7 @@ function toast(msg, ms = 3500){
 }
 
 /* ============ RENDERER ============ */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = CONFIG.exposure;
@@ -154,11 +168,11 @@ function studioEnvironment(){
       new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
   };
-  panel(16, 1.2, [0, 7, 6],    [5.8, 5.4, 5.2]);    // pantulan tajam atas pada krom & cincin
-  panel(1.3, 11, [-9, 1, 4],   [3.6, 3.6, 4.0]);    // strip kilau kiri
-  panel(0.8, 9,  [8, 2, 6],    [4.6, 3.8, 3.4]);    // strip kilau kanan
-  panel(14, 3,   [0, -1, 10],  [0.20, 0.18, 0.20]); // pantulan depan redup
-  panel(18, 2.5, [0, -7, 3],   [1.7, 0.05, 0.03]);  // pantulan merah bawah pada cincin & teks
+  panel(16, 1.2, [0, 7, 6],    [5.8, 5.4, 5.2]);
+  panel(1.3, 11, [-9, 1, 4],   [3.6, 3.6, 4.0]);
+  panel(0.8, 9,  [8, 2, 6],    [4.6, 3.8, 3.4]);
+  panel(14, 3,   [0, -1, 10],  [0.20, 0.18, 0.20]);
+  panel(18, 2.5, [0, -7, 3],   [1.7, 0.05, 0.03]);
   panel(5, 8,    [9, 0, -4],   [2.5, 0.02, 0.02]);
   panel(5, 8,    [-9, 0, -4],  [1.8, 0.01, 0.01]);
   return pmrem.fromScene(room, 0.015).texture;
@@ -177,7 +191,7 @@ controls.maxPolarAngle = Math.PI * 0.65;
 controls.saveState();
 
 /* ============ LAMPU ============ */
-const hemi = new THREE.HemisphereLight('#ffe6e0', '#380204', 0.32);
+const hemi = new THREE.HemisphereLight('#ffe6e0', '#380204', 0.34);
 const key  = new THREE.DirectionalLight('#fff0e8', 1.65); key.position.set(-4, 2.5, 5);
 const rimRight = new THREE.DirectionalLight('#ff1a1a', 2.8); rimRight.position.set(5, 1, -3);
 const rimLeft  = new THREE.DirectionalLight('#990000', 2.4); rimLeft.position.set(-5, 0.5, -3);
@@ -185,7 +199,7 @@ const under    = new THREE.DirectionalLight('#ff1a1a', 0.65); under.position.set
 const sun      = new THREE.DirectionalLight('#ffd9b8', 1.15); sun.position.set(5, 6, 3);
 scene.add(hemi, key, rimRight, rimLeft, under, sun);
 
-/* ============ LATAR GELAP SINEMATIK + KABUT ============ */
+/* ============ LATAR GELAP SINEMATIK ============ */
 const quadGeo = new THREE.PlaneGeometry(2, 2);
 const quadVert = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const noiseGLSL = `
@@ -210,13 +224,11 @@ const bgMat = new THREE.ShaderMaterial({
       vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
       float y = vUv.y;
       float smoke = fbm(vec2(p.x*1.8 + uSway*0.05 - uTime*0.02, y*2.4 - uTime*0.035));
-      // fase utama gelap pekat di atas & pinggir, pendar merah darah di belakang tangan
       vec2 c = vec2(sin(uTime*0.27)*0.07 - 0.02, 0.14);
       vec2 e = (p - c) / vec2(0.42, 0.33);
       float g = exp(-dot(e, e));
       vec3 dark = vec3(0.012,0.001,0.003) + vec3(0.56,0.028,0.012)*g;
       dark += vec3(0.09,0.012,0.03)*exp(-dot((p-vec2(-0.45,0.45))*2.6, (p-vec2(-0.45,0.45))*2.6));
-      // fase mekar merah gelap (tidak terlalu silau)
       vec3 bright = mix(vec3(0.68,0.26,0.22), vec3(0.66,0.09,0.05), smoothstep(0.02,0.26,y));
       bright = mix(bright, vec3(0.42,0.018,0.005), smoothstep(0.22,0.56,y));
       bright = mix(bright, vec3(0.14,0.003,0.0), smoothstep(0.55,1.0,y));
@@ -224,7 +236,6 @@ const bgMat = new THREE.ShaderMaterial({
       vec3 col = mix(dark, bright, uWarm * 0.45);
       col *= 0.82 + smoke*0.32;
       col *= uLevel * (1.0 + uBass*0.25 + uPulse*0.3);
-      // crimson eclipse: meredup dari pinggir ke tengah
       float radius = mix(1.7, 0.0, uEclipse);
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
@@ -234,9 +245,9 @@ const bgMat = new THREE.ShaderMaterial({
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ---- Awan Realistis: FBM Organic Cloud Texture ---- */
+/* ============ AWAN 3D VOLUMETRIK TEBAL ============ */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
-function realisticCloudTexture(seed){
+function volumetricCloudTexture(seed){
   const S = 256;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
@@ -256,10 +267,10 @@ function realisticCloudTexture(seed){
     return a + (b - a) * ux + (c1 - a) * uy + (a - b - c1 + d1) * ux * uy;
   };
   const fbm = (x, y) => {
-    let val = 0, amp = 0.52, freq = 1.0;
+    let val = 0, amp = 0.54, freq = 1.0;
     for (let o = 0; o < 5; o++) {
       val += amp * vnoise(x * freq, y * freq);
-      freq *= 2.04; amp *= 0.49;
+      freq *= 2.05; amp *= 0.48;
     }
     return val;
   };
@@ -268,23 +279,23 @@ function realisticCloudTexture(seed){
     const ny = (py / S) * 2 - 1;
     for (let px = 0; px < S; px++) {
       const nx = (px / S) * 2 - 1;
-      const dist = Math.hypot(nx * 0.92, ny * 1.25);
-      const mask = Math.max(0, 1 - Math.pow(dist, 1.8));
+      const dist = Math.hypot(nx * 0.9, ny * 1.15);
+      const mask = Math.max(0, 1 - Math.pow(dist, 1.75));
       if (mask <= 0.001) continue;
 
-      const qx = fbm(px * 0.022, py * 0.022);
-      const qy = fbm(px * 0.022 + 5.2, py * 0.022 + 1.3);
-      const n = fbm(px * 0.024 + qx * 1.4, py * 0.024 + qy * 1.4);
+      const qx = fbm(px * 0.025, py * 0.025);
+      const qy = fbm(px * 0.025 + 5.2, py * 0.025 + 1.3);
+      const n = fbm(px * 0.028 + qx * 1.5, py * 0.028 + qy * 1.5);
 
-      const density = Math.pow(clamp01((n * 1.25 - 0.18) * mask), 1.35);
-      const topLight = clamp01(0.60 - ny * 0.34 + (n - 0.5) * 0.35);
-      const lum = Math.round(135 + topLight * 110);
+      const density = Math.pow(clamp01((n * 1.32 - 0.14) * mask), 1.25);
+      const volumeShade = clamp01(0.68 - ny * 0.42 + (n - 0.48) * 0.45);
+      const lum = Math.round(105 + volumeShade * 150);
 
       const idx = (py * S + px) * 4;
       d[idx] = lum;
       d[idx + 1] = lum;
       d[idx + 2] = lum;
-      d[idx + 3] = Math.round(density * 190);
+      d[idx + 3] = Math.round(density * 225);
     }
   }
   g.putImageData(img, 0, 0);
@@ -293,50 +304,103 @@ function realisticCloudTexture(seed){
   return t;
 }
 
-const puffs = [realisticCloudTexture(17), realisticCloudTexture(83), realisticCloudTexture(241), realisticCloudTexture(619)];
+const puffs = [volumetricCloudTexture(17), volumetricCloudTexture(83), volumetricCloudTexture(241), volumetricCloudTexture(619)];
 const CLOUD_LAYERS = [
-  { z:-3.0, y:0.09,   size:0.52, n:14, a:0.55, speed: 0.08, sway:0.10, dark:[0.48,0.24,0.26], warm:[0.92,0.52,0.48] },
-  { z:-1.4, y:0.035,  size:0.42, n:15, a:0.74, speed:-0.13, sway:0.20, dark:[0.64,0.48,0.50], warm:[1.06,0.78,0.76] },
-  { z: 1.6, y:-0.020, size:0.34, n:16, a:0.86, speed: 0.19, sway:0.32, dark:[0.76,0.68,0.69], warm:[1.16,0.96,0.94] },
-  { z: 2.5, y:-0.060, size:0.36, n:14, a:0.90, speed:-0.25, sway:0.46, dark:[0.84,0.78,0.79], warm:[1.22,1.05,1.04] },
+  { z:-3.8, y:0.13,   size:0.62, n:16, a:0.62, speed: 0.07, sway:0.10, dark:[0.45,0.22,0.24], warm:[0.95,0.52,0.48] },
+  { z:-2.1, y:0.06,   size:0.50, n:18, a:0.80, speed:-0.12, sway:0.19, dark:[0.62,0.44,0.46], warm:[1.10,0.80,0.78] },
+  { z:-0.6, y:0.015,  size:0.42, n:18, a:0.88, speed: 0.16, sway:0.28, dark:[0.74,0.64,0.65], warm:[1.20,0.98,0.96] },
+  { z: 1.5, y:-0.035, size:0.34, n:16, a:0.92, speed:-0.21, sway:0.38, dark:[0.84,0.76,0.77], warm:[1.28,1.10,1.08] },
+  { z: 2.6, y:-0.075, size:0.36, n:14, a:0.95, speed: 0.26, sway:0.48, dark:[0.90,0.85,0.85], warm:[1.34,1.18,1.16] },
 ];
 const cloudRand = seeded(4242);
 CLOUD_LAYERS.forEach((L, li) => {
   const halfH = (CAM_Z - L.z) * Math.tan(THREE.MathUtils.degToRad(FOV/2));
   L.halfH = halfH; L.halfW = halfH * 16/9;
   L.items = Array.from({ length: L.n }, (_, i) => {
-    const mat = new THREE.MeshBasicMaterial({ map: puffs[(i + li) % puffs.length], transparent: true, depthWrite: false });
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    m.renderOrder = L.z < 0 ? 1 + li : 10 + li;
-    scene.add(m);
-    return { m, u: (i + cloudRand()*0.7) / L.n, dy: (cloudRand()-0.5)*0.09,
-             k: 0.75 + cloudRand()*0.75, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
+    const cluster = new THREE.Group();
+    const matA = new THREE.MeshBasicMaterial({ map: puffs[(i + li) % puffs.length], transparent: true, depthWrite: false });
+    const matB = new THREE.MeshBasicMaterial({ map: puffs[(i + li + 2) % puffs.length], transparent: true, depthWrite: false });
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matA);
+    const depth = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.88), matB);
+    depth.position.set(0.08, -0.06, -0.28);
+    depth.rotation.y = 0.25;
+    cluster.add(depth, front);
+    cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
+    scene.add(cluster);
+    return { cluster, matA, matB, u: (i + cloudRand()*0.75) / L.n, dy: (cloudRand()-0.5)*0.09,
+             k: 0.78 + cloudRand()*0.75, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
   });
 });
+
 function updateClouds(t, s, level, warm, eclipse, sink){
   const wide = Math.max(1, shared.uAspect.value / (16/9));
   const vis = smooth(clamp01(level*1.6)) * (1 - smooth(range(eclipse, 0.35, 0.95)));
   const wMix = warm * 0.45;
   CLOUD_LAYERS.forEach(L => {
-    const span = L.halfW * 1.35 * wide;
+    const span = L.halfW * 1.38 * wide;
     L.items.forEach(c => {
       const u = ((c.u + t * L.speed / (span*2)) % 1 + 1) % 1;
       const edge = smooth(clamp01(Math.min(u, 1-u) / 0.12));
       const size = L.size * L.halfH * 2 * c.k * (1 + 0.08*Math.sin(t*0.65 + c.ph));
       const rise = (L.y + c.dy + 0.015*Math.sin(t*0.85 + c.ph*2) + sink*0.07) * L.halfH * 2;
-      c.m.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);
-      c.m.scale.set(size*1.55*c.flip, size*0.95, 1);
-      c.m.rotation.z = 0.14*Math.sin(t*0.3 + c.ph);
-      c.m.material.opacity = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
-      const l = 0.35 + 0.65*level;
-      c.m.material.color.setRGB(
-        lerp(L.dark[0], L.warm[0], wMix)*l, lerp(L.dark[1], L.warm[1], wMix)*l, lerp(L.dark[2], L.warm[2], wMix)*l,
-        THREE.SRGBColorSpace);
+      c.cluster.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);
+      c.cluster.scale.set(size*1.55*c.flip, size*0.95, 1);
+      c.cluster.rotation.z = 0.14*Math.sin(t*0.3 + c.ph);
+      c.cluster.rotation.y = -s * 0.18;
+
+      const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
+      c.matA.opacity = op;
+      c.matB.opacity = op * 0.78;
+      const l = 0.36 + 0.64*level;
+      const rCol = lerp(L.dark[0], L.warm[0], wMix)*l;
+      const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
+      const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
+      c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.72, gCol*0.72, bCol*0.75, THREE.SRGBColorSpace);
     });
   });
 }
 
-/* ============ BINTANG 4 SUDUT 3D (THREE.JS MESH) ============ */
+/* ============ PARTIKEL BARA & DEBU HALUS 3D ============ */
+const emberCount = 65;
+const emberGeo = new THREE.BufferGeometry();
+const emberPos = new Float32Array(emberCount * 3);
+const emberSeed = new Float32Array(emberCount * 3);
+const emberRand = seeded(909);
+for (let i = 0; i < emberCount; i++) {
+  emberPos[i*3]     = (emberRand() - 0.5) * 9.5;
+  emberPos[i*3 + 1] = (emberRand() - 0.5) * 5.2;
+  emberPos[i*3 + 2] = (emberRand() - 0.3) * 5.5;
+  emberSeed[i*3]    = emberRand() * Math.PI * 2;
+  emberSeed[i*3+1]  = 0.15 + emberRand() * 0.35;
+  emberSeed[i*3+2]  = 0.5 + emberRand() * 0.8;
+}
+emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+const emberMat = new THREE.PointsMaterial({
+  color: '#ff4d4d',
+  size: 0.045,
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false
+});
+const embers = new THREE.Points(emberGeo, emberMat);
+scene.add(embers);
+
+function updateEmbers(clock, s, level, eclipse, pulse) {
+  const pos = emberGeo.attributes.position.array;
+  for (let i = 0; i < emberCount; i++) {
+    const ph = emberSeed[i*3], spd = emberSeed[i*3+1];
+    pos[i*3 + 1] += spd * 0.008;
+    if (pos[i*3 + 1] > 2.7) pos[i*3 + 1] = -2.7;
+    pos[i*3] += Math.sin(clock * 0.7 + ph) * 0.0025;
+  }
+  emberGeo.attributes.position.needsUpdate = true;
+  embers.position.x = -s * 0.32;
+  emberMat.opacity = level * (1 - eclipse) * (0.42 + pulse * 0.4 + bass * 0.3);
+}
+
+/* ============ BINTANG 4 SUDUT 3D ============ */
 function createStar3DGeometry() {
   const shape = new THREE.Shape();
   const rY = 1.0, rX = 0.78, pinch = 0.14;
@@ -400,7 +464,7 @@ const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
   return { group, mesh, mat, eMat, basePos: new THREE.Vector3(x, y, z), sc, ph, spd };
 });
 
-/* ============ POST PROCESSING ============ */
+/* ============ POST PROCESSING (DENGAN CHROMATIC ABERRATION DINAMIS) ============ */
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
@@ -409,14 +473,22 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
   uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, uSway:{value:0},
-              uFlare:{value:0}, uAspect: shared.uAspect },
+              uFlare:{value:0}, uChroma:{value:0}, uAspect: shared.uAspect },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime,uFade,uSway,uFlare,uAspect; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime,uFade,uSway,uFlare,uChroma,uAspect; varying vec2 vUv;
     vec3 screenAdd(vec3 b, vec3 l){ return 1.0 - (1.0 - b)*(1.0 - clamp(l, 0.0, 1.0)); }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
-      vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
+      vec2 v = vUv - 0.5;
+      // Chromatic Aberration (RGB Split radial halus saat bass / kilatan cahaya)
+      float distSq = dot(v, v);
+      vec2 shift = v * distSq * uChroma;
+      float cr = texture2D(tDiffuse, vUv + shift).r;
+      float cg = texture2D(tDiffuse, vUv).g;
+      float cb = texture2D(tDiffuse, vUv - shift).b;
+      vec3 c = vec3(cr, cg, cb);
+
+      vec2 p = vec2(v.x * uAspect, vUv.y);
       vec2 src = vec2(uAspect*0.47 + uSway*0.07, 1.06);
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
       float rays = pow(0.5 + 0.5*sin(a*23.0 + uSway*2.2 + uTime*0.35), 5.0)
@@ -430,7 +502,6 @@ const grain = new ShaderPass({
       c = screenAdd(c, light * uFlare);
       float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
       c += (g - 0.5) * 0.04;
-      vec2 v = vUv - 0.5;
       c *= 1.0 - smoothstep(0.32, 0.76, length(v)) * 0.68 * smoothstep(-0.45, 0.0, v.y);
       gl_FragColor = vec4(c * uFade, 1.0);
     }`
@@ -471,8 +542,6 @@ function setupMaterials(root){
   styled.length = 0;
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
-    // Pertahankan tekstur asli (map, roughnessMap, metalnessMap, normalMap) dari Hunyuan 3D
-    // agar kulit tangan tetap natural & pantulan logam hanya muncul di cincin, gelang, dan teks BERLIN
     if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
     const env = 1.85;
     m.envMap = envTex;
@@ -493,6 +562,61 @@ function sampleVertices(root, max = 6000){
       pts.push(m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
   });
   return pts;
+}
+
+/* ============ ANAMORPHIC STARBURST GLINT PADA CINCIN & TEKS KROM ============ */
+function createGlintTexture() {
+  const S = 128;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  const cx = S / 2, cy = S / 2;
+  // Core cahaya lembut
+  const rad = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.42);
+  rad.addColorStop(0, 'rgba(255,255,255,1)');
+  rad.addColorStop(0.2, 'rgba(255,215,205,0.65)');
+  rad.addColorStop(1, 'rgba(255,100,100,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, S, S);
+  // Garis starburst horizontal anamorphic & vertikal tajam
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.beginPath(); g.ellipse(cx, cy, S * 0.48, 1.3, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(cx, cy, 1.3, S * 0.34, 0, 0, Math.PI * 2); g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const glintTex = createGlintTexture();
+const glintGroup = new THREE.Group();
+rig.add(glintGroup);
+const glints = [];
+
+function buildGlints() {
+  glintGroup.clear();
+  glints.length = 0;
+  const box = new THREE.Box3().setFromPoints(sampleVertices(rig));
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+  // Titik-titik kilau tajam di tepi huruf B, N, dan cincin jari
+  const anchors = [
+    { x: box.min.x + w * 0.14, y: box.min.y + h * 0.66, z: box.max.z * 0.85, ph: 0.4, sc: 0.46 },
+    { x: box.min.x + w * 0.84, y: box.min.y + h * 0.78, z: box.max.z * 0.85, ph: 2.1, sc: 0.42 },
+    { x: box.min.x + w * 0.50, y: box.min.y + h * 0.33, z: box.max.z * 0.95, ph: 3.7, sc: 0.38 },
+    { x: box.min.x + w * 0.58, y: box.min.y + h * 0.28, z: box.max.z * 0.92, ph: 5.0, sc: 0.34 },
+  ];
+  const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
+  anchors.forEach(a => {
+    const mat = new THREE.SpriteMaterial({
+      map: glintTex,
+      color: '#fff2ee',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthTest: false
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(a.x, a.y, a.z).applyMatrix4(toLocal);
+    glintGroup.add(sp);
+    glints.push({ sp, mat, ph: a.ph, sc: a.sc });
+  });
 }
 
 function fitModel(){
@@ -528,12 +652,17 @@ function fitModel(){
   fitGroup.scale.setScalar(s);
   fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
   rig.updateMatrixWorld(true);
+  buildGlints();
 }
 
-/* ============ DARAH 3D ============ */
+/* ============ DARAH 3D + MICRO-RIPPLE GELOMBANG BASAH ============ */
 const bloodMat = new THREE.MeshPhysicalMaterial({
   color: '#b00505', emissive: '#2a0000', envMap: envTex, roughness: 0.05, metalness: 0.1,
   clearcoat: 1, clearcoatRoughness: 0.03, transmission: 0.25, ior: 1.4, thickness: 0.15
+});
+const rippleMat = new THREE.MeshPhysicalMaterial({
+  color: '#ff2a2a', emissive: '#550505', envMap: envTex, roughness: 0.02, metalness: 0.2,
+  clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 2.6
 });
 const dropGeo = (() => {
   const p = [];
@@ -693,14 +822,15 @@ function buildFlow(srcLocal, tipLocal){
   const src = source.clone().applyMatrix4(toLocal);
   const end = tip.p.clone().addScaledVector(tip.n, r0).applyMatrix4(toLocal);
 
-  const add = geo => { const m = new THREE.Mesh(geo, bloodMat); m.visible = false; group.add(m); return m; };
+  const add = (geo, mat = bloodMat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; group.add(m); return m; };
   const bud = add(ballGeo), splash = add(ballGeo);
   bud.position.copy(src);
   splash.position.copy(end);
   splash.quaternion.setFromUnitVectors(FWD, tip.n);
   flow = { group, streams, src, end, r0, bud, splash, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
            falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
-           beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo), s: null, u: 0, v: 0, k: 1 })) };
+           beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo), s: null, u: 0, v: 0, k: 1 })),
+           ripples: Array.from({ length: 12 }, () => ({ m: add(ballGeo, rippleMat), s: null, u: 0, v: 0 })) };
 
   rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
 }
@@ -708,7 +838,7 @@ function buildFlow(srcLocal, tipLocal){
 function resetFlow(){
   if (!flow) return;
   Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0 });
-  [...flow.falls, ...flow.beads].forEach(d => d.m.visible = false);
+  [...flow.falls, ...flow.beads, ...flow.ripples].forEach(d => d.m.visible = false);
 }
 
 function spawnFall(k = 1){
@@ -721,6 +851,15 @@ function spawnBead(){
   if (!d || !live.length) return;
   d.s = live[Math.floor(Math.random()*live.length)];
   d.u = 0; d.v = rand(0.2, 0.42); d.k = rand(1.05, 1.5); d.m.visible = true;
+}
+function spawnRipple(){
+  const live = flow.streams.filter(s => s.p > 0.12);
+  const r = flow.ripples.find(x => !x.m.visible);
+  if (!r || !live.length) return;
+  r.s = live[0];
+  r.u = 0;
+  r.v = rand(0.55, 0.78);
+  r.m.visible = true;
 }
 
 function burst(n = 14){
@@ -764,7 +903,7 @@ function updateBlood(dt, dripping, t){
   flow.falls.forEach(d => {
     if (!d.m.visible) return;
     d.u += dt / 0.42;
-    if (d.u >= 1){ d.m.visible = false; flow.hit = 1; return; }
+    if (d.u >= 1){ d.m.visible = false; flow.hit = 1; spawnRipple(); return; }
     d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
     const r = r0*1.25*d.k;
     d.m.scale.set(r, r*(1.1 + d.u*0.9), r);
@@ -783,6 +922,18 @@ function updateBlood(dt, dripping, t){
     d.m.quaternion.setFromUnitVectors(UP, tan);
     const r = d.s.radiusAt(d.u) * d.k;
     d.m.scale.set(r, r*1.9, r*0.85);
+  });
+
+  // Micro-ripple gelombang kilau basah merambat turun di aliran darah
+  flow.ripples.forEach(r => {
+    if (!r.m.visible) return;
+    r.u += dt * r.v;
+    if (r.u >= r.s.p){ r.m.visible = false; return; }
+    r.s.curve.getPointAt(r.u, r.m.position);
+    r.s.curve.getTangentAt(r.u, tan);
+    r.m.quaternion.setFromUnitVectors(UP, tan);
+    const rad = r.s.radiusAt(r.u) * 1.45;
+    r.m.scale.set(rad, rad * 3.2, rad * 0.9);
   });
 }
 
@@ -850,7 +1001,7 @@ function readBass(){
 }
 
 /* ============ TIMELINE ============ */
-const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
+const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, exporting: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
 
 function replay(){
   Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, pulseAt: -99 });
@@ -889,6 +1040,8 @@ function update(dt){
   let dolly = lerp(1.16, 1, easeOutCubic(intro));
   if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 9, 11)));
   camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
+  camera.position.x = Math.sin(clock * 0.85) * 0.035;
+  camera.position.y = Math.cos(clock * 0.65) * 0.025;
   seq.dolly = dolly;
   controls.update();
 
@@ -900,6 +1053,7 @@ function update(dt){
   shared.uPulse.value = pulse;
   shared.uWarm.value = warm;
   updateClouds(clock, s, level, warm, eclipse, sink);
+  updateEmbers(clock, s, level, eclipse, pulse);
 
   const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
   const rimOut = film ? 1 - smooth(range(t, 10.35, 10.85)) : 1;
@@ -912,7 +1066,7 @@ function update(dt){
   rimLeft.intensity  = 2.4 * lamp * beat;
   under.intensity    = 0.65 * lamp * (1 + warm*0.5);
   key.intensity  = 1.65 * level * body;
-  hemi.intensity = 0.32 * level * body;
+  hemi.intensity = 0.34 * level * body;
   sun.position.set(2.5 - s*5.5, 6, 3);
   sun.intensity = (0.75 + 0.65*Math.max(0, Math.sin(clock*0.8))) * level * body;
   const envK = (0.08 + 0.92*level) * body * (1 + bass*0.3);
@@ -921,10 +1075,23 @@ function update(dt){
     m.envMapRotation.set(0, s*0.45, s*0.12);
   });
 
+  // Update Anamorphic Starburst Glint di cincin & sudut huruf krom
+  glints.forEach(g => {
+    const wave = Math.pow(Math.max(0, Math.sin(clock * 1.45 + g.ph + s * 1.3)), 14);
+    const active = Math.min(1, wave * 1.4 + pulse * 0.8 + bass * 0.5) * level * body;
+    g.mat.opacity = active;
+    const sc = g.sc * (0.4 + active * 0.95);
+    g.sp.scale.set(sc * 1.5, sc, 1);
+  });
+
   bloodMat.color.set('#b00505').multiplyScalar(body);
   bloodMat.emissive.set('#2a0000').multiplyScalar(body * (1 + pulse*2));
   bloodMat.envMapIntensity = body;
   bloodMat.clearcoat = Math.max(0.001, body);
+
+  rippleMat.color.set('#ff2a2a').multiplyScalar(body);
+  rippleMat.emissive.set('#550505').multiplyScalar(body * (1 + pulse*2));
+  rippleMat.envMapIntensity = body * 2.6;
 
   const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
@@ -933,8 +1100,9 @@ function update(dt){
   bloom.strength = 0.20 + bass*0.4 + pulse*0.3;
   grain.uniforms.uSway.value = s;
   grain.uniforms.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.5*warm);
+  // Chromatic aberration hanya aktif saat bass / pulse kilatan cahaya
+  grain.uniforms.uChroma.value = (bass * 0.018 + pulse * 0.024) * level * body;
 
-  // Update Bintang 3D Asli
   const starAlpha = smooth(range(t, 1.2, 2.6)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
   stars3D.forEach(st => {
     const tw = 0.88 + 0.12 * Math.sin(clock * 2.1 + st.ph) + bass * 0.35 + pulse * 0.25;
@@ -964,12 +1132,81 @@ function update(dt){
   $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 9 ? 'SHOWCASE' : t < 11 ? 'ABYSSAL SINK' : 'SELESAI';
 }
 
+/* ============ EXPORT VIDEO MP4 60FPS ANTI-LAG ============ */
+async function exportVideo60FPS() {
+  if (seq.exporting || !seq.ready) return;
+  if (typeof MediaRecorder === 'undefined') {
+    toast('Browser tidak mendukung perekaman video langsung.');
+    return;
+  }
+
+  seq.exporting = true;
+  const overlay = $('recOverlay');
+  const recPct = $('recPct');
+  overlay.classList.add('active');
+  $('panel').classList.add('hidden');
+
+  const canvas = renderer.domElement;
+  const fps = 60;
+  const totalFrames = DURATION * fps;
+  const dt = 1 / fps;
+
+  const candidates = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  const mimeType = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+
+  const stream = canvas.captureStream(0);
+  const track = stream.getVideoTracks()[0];
+  const recorder = new MediaRecorder(stream, {
+    mimeType: mimeType || undefined,
+    videoBitsPerSecond: 14_000_000
+  });
+
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+  const donePromise = new Promise(resolve => {
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: mimeType || 'video/mp4' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `berlin-3d-11s.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      resolve();
+    };
+  });
+
+  seq.mode = '11s';
+  replay();
+  recorder.start();
+
+  for (let f = 0; f <= totalFrames; f++) {
+    update(f === 0 ? 0 : dt);
+    composer.render();
+    if (track && typeof track.requestFrame === 'function') track.requestFrame();
+    recPct.textContent = `${Math.round((f / totalFrames) * 100)}%`;
+    await new Promise(r => setTimeout(r, 12));
+  }
+
+  recorder.stop();
+  await donePromise;
+
+  overlay.classList.remove('active');
+  seq.exporting = false;
+  showUI();
+  toast(`Video berlin-3d-11s.${ext} selesai diunduh!`, 4500);
+}
+
 /* ============ UI ============ */
 let hideTimer, locked = false;
 function showUI(){
-  if (locked || !seq.ready) return;
+  if (locked || !seq.ready || seq.exporting) return;
   $('panel').classList.remove('hidden'); document.body.classList.remove('nocursor');
-  clearTimeout(hideTimer); hideTimer = setTimeout(hideUI, 2000);
+  clearTimeout(hideTimer); hideTimer = setTimeout(hideUI, 2400);
 }
 function hideUI(){
   if (!locked && $('panel').matches(':hover') && matchMedia('(hover:hover)').matches) return showUI();
@@ -992,6 +1229,7 @@ $('bMode').onclick = () => {
   else if (seq.t > 9) { seq.t = 2.2; seq.pulsed = true; }
 };
 $('bMusic').onclick = toggleMusic;
+$('bExport').onclick = exportVideo60FPS;
 $('bFull').onclick = async () => {
   const on = document.body.classList.toggle('full');
   try {
@@ -1009,7 +1247,7 @@ document.addEventListener('fullscreenchange', () => {
 let down = null, lastTap = 0, calibrating = false;
 renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 renderer.domElement.addEventListener('pointerup', e => {
-  if (!down) return;
+  if (!down || seq.exporting) return;
   const tap = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 7 && performance.now() - down.t < 350;
   down = null;
   if (!tap || !seq.ready) return;
@@ -1039,7 +1277,7 @@ function calibrate(e){
 
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  if (!seq.ready) return;
+  if (!seq.ready || seq.exporting) return;
   if (k === 'h') lockUI(!locked);
   else if (k === 'r') replay();
   else if (k === 'm') toggleMusic();
@@ -1122,7 +1360,7 @@ let prev = performance.now();
 renderer.setAnimationLoop(now => {
   const dt = Math.min(0.25, Math.max(0, (now - prev) / 1000));
   prev = now;
-  if (!seq.ready) return;
+  if (!seq.ready || seq.exporting) return;
   readBass();
   update(dt);
   composer.render();
