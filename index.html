@@ -123,8 +123,7 @@ const CONFIG = {
   exposure: 0.94,
   cloudDensity: 1.25,
   flare: 0.85,
-  rLetterX: 0.42,
-  middleFingerX: 0.47, // posisi horizontal jari tengah bercincin & berkuku
+  middleFingerX: 0.468, // posisi X kuku jari tengah tepat di bawah lengkung huruf R
   rotY: 0,
 };
 const DURATION = 11;
@@ -560,13 +559,13 @@ function fitModel(){
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D SENADA HURUF R + PANTULAN BASAH + JALUR JARI TENGAH ============ */
+/* ============ DARAH 3D ORGANIK MENEMPEL RAPAT DI KULIT (TETES HURUF R -> KUKU -> MEREMBET) ============ */
 const bloodMat = new THREE.MeshPhysicalMaterial({
-  color: '#7a0404',           // merah kental senada bayangan merah huruf R
-  emissive: '#260101',
+  color: '#6b0202',           // merah kental pekat senada bayangan merah huruf R
+  emissive: '#220101',
   envMap: envTex,
-  envMapIntensity: 2.75,      // pantulan kuat dari studio & rim merah
-  roughness: 0.025,           // permukaan cairan sangat halus untuk pantulan tajam
+  envMapIntensity: 2.8,
+  roughness: 0.024,
   metalness: 0.12,
   clearcoat: 1.0,
   clearcoatRoughness: 0.015,
@@ -574,12 +573,12 @@ const bloodMat = new THREE.MeshPhysicalMaterial({
   reflectivity: 1.0
 });
 const wetSheenMat = new THREE.MeshPhysicalMaterial({
-  color: '#b80808',           // highlight merah menyala senada kilau huruf R
-  emissive: '#3b0202',
+  color: '#ad0606',           // highlight merah menyala senada kilau huruf R
+  emissive: '#360202',
   envMap: envTex,
-  envMapIntensity: 3.2,
+  envMapIntensity: 3.3,
   roughness: 0.012,
-  metalness: 0.14,
+  metalness: 0.15,
   clearcoat: 1.0,
   clearcoatRoughness: 0.01,
   ior: 1.45,
@@ -607,7 +606,7 @@ function surfaceIndex(meshes){
       tris.push([0,1,2].map(k => cache[g.index ? g.index.getX(i+k) : i+k]));
   });
   const box = new THREE.Box3().setFromPoints(verts);
-  const N = 96, cw = (box.max.x - box.min.x)/N || 1, ch = (box.max.y - box.min.y)/N || 1;
+  const N = 110, cw = (box.max.x - box.min.x)/N || 1, ch = (box.max.y - box.min.y)/N || 1;
   const cx = x => Math.min(N-1, Math.max(0, Math.floor((x - box.min.x)/cw)));
   const cy = y => Math.min(N-1, Math.max(0, Math.floor((y - box.min.y)/ch)));
   const cells = new Map();
@@ -620,7 +619,7 @@ function surfaceIndex(meshes){
         cells.get(k).push(t);
       }
   });
-  function at(x, y){
+  function at(x, y, refZ = null){
     let best = null;
     for (const [a,b,c] of cells.get(cx(x)*N + cy(y)) || []){
       const d = (b.y-c.y)*(a.x-c.x) + (c.x-b.x)*(a.y-c.y);
@@ -629,7 +628,11 @@ function surfaceIndex(meshes){
       const v = ((c.y-a.y)*(x-c.x) + (a.x-c.x)*(y-c.y)) / d;
       if (u < -1e-4 || v < -1e-4 || u+v > 1.0001) continue;
       const z = u*a.z + v*b.z + (1-u-v)*c.z;
-      if (!best || z > best.p.z) best = { z, p: new THREE.Vector3(x, y, z), a, b, c };
+      if (refZ !== null) {
+        if (!best || Math.abs(z - refZ) < Math.abs(best.z - refZ)) best = { z, p: new THREE.Vector3(x, y, z), a, b, c };
+      } else {
+        if (!best || z > best.z) best = { z, p: new THREE.Vector3(x, y, z), a, b, c };
+      }
     }
     if (!best) return null;
     const n = new THREE.Vector3().subVectors(best.b, best.a).cross(new THREE.Vector3().subVectors(best.c, best.a)).normalize();
@@ -644,42 +647,59 @@ function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
   let x = start.p.x, z = start.p.z, miss = 0;
   for (let y = start.p.y - step; y > yEnd; y -= step){
     const prog = (start.p.y - y) / Math.max(1e-6, start.p.y - yEnd);
-    const goal = goalX(prog) + Math.sin(prog*17 + phase) * wobble;
+    const goal = goalX(prog) + Math.sin(prog*14 + phase) * wobble + Math.cos(prog*29 + phase*1.7) * wobble * 0.45;
     let best = null, cost = 1e9;
-    for (const reach of [4, 11]){
+    for (const reach of [3, 8, 14]){
       for (let k = -reach; k <= reach; k++){
-        const hx = x + k*step*0.55, hit = surf.at(hx, y);
+        const hx = x + k*step*0.48;
+        const hit = surf.at(hx, y, z);
         if (!hit || Math.abs(hit.p.z - z) > maxJump) continue;
-        const c = Math.abs(hit.p.z - z)*1.5 + Math.abs(hx - goal) + Math.abs(k)*step*0.12;
+        const c = Math.abs(hit.p.z - z)*2.2 + Math.abs(hx - goal)*1.1 + Math.abs(k)*step*0.08;
         if (c < cost){ cost = c; best = hit; }
       }
       if (best) break;
     }
-    if (!best){ if (++miss > 6) break; continue; }
+    if (!best){ if (++miss > 8) break; continue; }
     miss = 0; x = best.p.x; z = best.p.z; pts.push(best);
   }
   return pts;
 }
 
-function makeStream(pts, r0, phase, start, dur, mat = bloodMat){
+// Re-proyeksi setiap titik kurva langsung ke permukaan kulit/cincin agar tidak pernah melayang kaku
+function makeStream(surf, pts, r0, phase, start, dur, mat = bloodMat){
   if (pts.length < 4) return null;
-  for (let pass = 0; pass < 3; pass++)
+  for (let pass = 0; pass < 3; pass++){
     for (let i = 1; i < pts.length - 1; i++){
-      pts[i].p.x = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
-      pts[i].p.z = Math.max(pts[i].p.z, (pts[i-1].p.z + 2*pts[i].p.z + pts[i+1].p.z) / 4);
+      const sx = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
+      const sy = (pts[i-1].p.y + 2*pts[i].p.y + pts[i+1].p.y) / 4;
+      const snapped = surf.at(sx, sy, pts[i].p.z);
+      if (snapped){
+        pts[i].p.copy(snapped.p);
+        pts[i].n.lerp(snapped.n, 0.65).normalize();
+      }
     }
-  const curve = new THREE.CatmullRomCurve3(pts.map(q => q.p.clone().addScaledVector(q.n, r0*0.32)));
-  const seg = Math.min(320, pts.length*3), radial = 12;
+  }
+  // Offset sangat tipis (0.08 * r0) agar cairan memeluk kulit, bukan mengambang
+  const curve = new THREE.CatmullRomCurve3(pts.map(q => q.p.clone().addScaledVector(q.n, r0 * 0.08)));
+  const seg = Math.min(360, pts.length * 4), radial = 14;
   const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
   const pos = geo.attributes.position, v = new THREE.Vector3(), center = new THREE.Vector3();
-  const radiusAt = u => r0 * (1.24 - 0.50*u) * (1 + 0.28*Math.sin(u*27 + phase) + 0.14*Math.sin(u*67 + phase*3));
+
+  // Variasi lebar organik (menggembung di pangkal & tetesan, menyempit alami di aliran tengah)
+  const radiusAt = u => r0 * (1.32 - 0.55*u) * (1 + 0.34*Math.sin(u*23 + phase) + 0.18*Math.sin(u*53 + phase*2.3));
   for (let j = 0; j <= seg; j++){
     const u = j/seg, n = pts[Math.round(u*(pts.length-1))].n;
     curve.getPointAt(u, center);
     for (let i = 0; i <= radial; i++){
       const k = j*(radial+1) + i;
-      v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(radiusAt(u));
-      v.addScaledVector(n, -v.dot(n)*0.55).add(center);
+      v.fromBufferAttribute(pos, k).sub(center);
+      const r = radiusAt(u);
+      // Lebarkan ke samping dan pipihkan ke permukaan kulit (meniscus cair)
+      v.multiplyScalar(r * 1.18);
+      const alongN = v.dot(n);
+      if (alongN < 0) v.addScaledVector(n, -alongN * 0.88); // bagian belakang menempel rata di kulit
+      else v.addScaledVector(n, -alongN * 0.45);            // bagian depan cembung basah
+      v.add(center);
       pos.setXYZ(k, v.x, v.y, v.z);
     }
   }
@@ -700,47 +720,51 @@ function buildFlow(srcLocal, tipLocal){
   const surf = surfaceIndex(all);
   const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
-  const r0 = w*0.0056, step = h*0.011;
+  const r0 = w * 0.0052, step = h * 0.0085;
 
-  // Titik jatuh awal di area kuku/ujung jari tengah bercincin
-  const auto = findMiddleFingerNailTip(surf, full).pos;
-  let source = srcLocal ? rig.localToWorld(srcLocal.clone()) : rig.localToWorld(auto);
+  // Cari pasangan presisi: bagian bawah darah pada huruf R (source) -> tepat di atas kuku jari tengah (tip)
+  const auto = findLetterRToMiddleNail(surf, full);
+  let source = srcLocal ? rig.localToWorld(srcLocal.clone()) : rig.localToWorld(auto.src);
   let tip = null;
   if (tipLocal){
     const q = rig.localToWorld(tipLocal.clone());
     tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
+  } else {
+    tip = auto.tipHit;
   }
-  if (!tip)
-    for (let y = source.y - h*0.015; y > source.y - h*0.22 && !tip; y -= step*0.5)
-      for (const dx of [0, -0.008, 0.008, -0.018, 0.018]){ tip = surf.at(source.x + dx*w, y); if (tip) break; }
-  if (!tip){ toast('Ujung jari tengah tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
 
+  if (!tip){ toast('Kuku jari tengah tidak terdeteksi. Tekan C untuk kalibrasi.', 6000); tip = { p: source.clone(), n: FWD.clone() }; }
+
+  // Pastikan sumber tetes lurus vertikal di atas kuku jari tengah dengan kedalaman Z yang sejajar
   if (!srcLocal){
-    if (Math.abs(source.x - tip.p.x) > w*0.04) source.x = tip.p.x;
-    source.y = Math.max(source.y, tip.p.y + h*0.045);
-    source.z = tip.p.z + r0*1.4;
+    source.x = tip.p.x;
+    source.z = lerp(source.z, tip.p.z, 0.72);
   }
 
   const midX = tip.p.x;
-  const yEnd = full.min.y + h*0.03;
+  const yEnd = full.min.y + h * 0.035;
 
-  // Aliran utama merambat lurus dari kuku/ujung jari tengah melewati cincin turun ke punggung tangan
-  const goalMain = prog => lerp(midX, midX - w*0.012, smooth(clamp01(prog))) + Math.sin(prog*10)*w*0.004;
-  // Cabang kiri mengalir menyamping ke jari telunjuk / sisi kiri
-  const goalLeft = prog => lerp(midX - w*0.008, midX - w*0.055, smooth(clamp01((prog - 0.15)/0.85)));
-  // Cabang kanan mengalir menyamping ke jari manis bercincin salib / sisi kanan
-  const goalRight = prog => lerp(midX + w*0.008, midX + w*0.052, smooth(clamp01((prog - 0.18)/0.82)));
+  // 1. Aliran utama: dari ujung kuku jari tengah melewati cincin turun ke punggung tangan
+  const goalMain = prog => lerp(midX, midX - w*0.014, smooth(clamp01(prog))) + Math.sin(prog*9)*w*0.004;
+  // 2. Rembetan kiri: merembet dari ruas jari tengah menyebrang ke jari telunjuk & sisi kiri tangan
+  const goalLeft = prog => lerp(midX - w*0.006, midX - w*0.068, smooth(clamp01((prog - 0.08)/0.92)));
+  // 3. Rembetan kanan: merembet ke sisi kanan jari tengah & punggung tangan arah jari manis
+  const goalRight = prog => lerp(midX + w*0.006, midX + w*0.056, smooth(clamp01((prog - 0.12)/0.88)));
+  // 4. Rembetan sekunder: cabang halus di punggung tangan bawah
+  const goalInner = prog => lerp(midX - w*0.01, midX + w*0.022, smooth(clamp01((prog - 0.2)/0.8)));
 
-  const main = walkSurface(surf, tip, goalMain, yEnd, step, h*0.045, w*0.0025, 0);
-  const leftBranch = walkSurface(surf, main[Math.max(1, Math.floor(main.length*0.18))], goalLeft, yEnd, step, h*0.05, w*0.0035, 1.8);
-  const rightBranch = walkSurface(surf, main[Math.max(2, Math.floor(main.length*0.36))], goalRight, yEnd, step, h*0.05, w*0.0035, 3.9);
+  const main = walkSurface(surf, tip, goalMain, yEnd, step, h*0.038, w*0.0032, 0.2);
+  const leftBranch = walkSurface(surf, main[Math.max(1, Math.floor(main.length*0.14))], goalLeft, yEnd, step, h*0.045, w*0.004, 1.9);
+  const rightBranch = walkSurface(surf, main[Math.max(2, Math.floor(main.length*0.28))], goalRight, yEnd, step, h*0.045, w*0.004, 3.7);
+  const innerBranch = walkSurface(surf, main[Math.max(3, Math.floor(main.length*0.44))], goalInner, yEnd, step, h*0.045, w*0.0035, 5.1);
 
   const group = new THREE.Group();
   rig.add(group);
   const streams = [
-    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0*1.08, 0, 2.55, 5.2, bloodMat),
-    makeStream(leftBranch.map(q => ({ p: q.p.clone(), n: q.n })), r0*0.78, 1.8, 3.65, 4.7, bloodMat),
-    makeStream(rightBranch.map(q => ({ p: q.p.clone(), n: q.n })), r0*0.72, 3.9, 4.9, 3.8, wetSheenMat),
+    makeStream(surf, main.map(q => ({ p: q.p.clone(), n: q.n.clone() })), r0*1.12, 0.2, 2.55, 5.1, bloodMat),
+    makeStream(surf, leftBranch.map(q => ({ p: q.p.clone(), n: q.n.clone() })), r0*0.82, 1.9, 3.45, 4.7, bloodMat),
+    makeStream(surf, rightBranch.map(q => ({ p: q.p.clone(), n: q.n.clone() })), r0*0.76, 3.7, 4.35, 4.1, wetSheenMat),
+    makeStream(surf, innerBranch.map(q => ({ p: q.p.clone(), n: q.n.clone() })), r0*0.64, 5.1, 5.20, 3.4, bloodMat),
   ].filter(Boolean);
 
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
@@ -751,7 +775,7 @@ function buildFlow(srcLocal, tipLocal){
     group.add(s.mesh, s.head);
   });
   const src = source.clone().applyMatrix4(toLocal);
-  const end = tip.p.clone().addScaledVector(tip.n, r0*0.65).applyMatrix4(toLocal);
+  const end = tip.p.clone().addScaledVector(tip.n, r0*0.22).applyMatrix4(toLocal);
 
   const add = (geo, mat = bloodMat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; group.add(m); return m; };
   const bud = add(ballGeo, wetSheenMat), splash = add(ballGeo, bloodMat), splashCore = add(ballGeo, wetSheenMat);
@@ -763,7 +787,7 @@ function buildFlow(srcLocal, tipLocal){
 
   flow = { group, streams, src, end, r0, bud, splash, splashCore, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
            falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo, wetSheenMat), u: 0, k: 1 })),
-           beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })) };
+           beads: Array.from({ length: 26 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })) };
 
   rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
 }
@@ -783,7 +807,7 @@ function spawnBead(){
   const d = flow.beads.find(d => !d.m.visible);
   if (!d || !live.length) return;
   d.s = live[Math.floor(Math.random()*live.length)];
-  d.u = 0; d.v = rand(0.24, 0.48); d.k = rand(1.08, 1.48); d.m.visible = true;
+  d.u = 0; d.v = rand(0.24, 0.48); d.k = rand(1.05, 1.42); d.m.visible = true;
 }
 
 function burst(n = 14){
@@ -797,7 +821,7 @@ function updateBlood(dt, dripping, t){
   const { r0, bud, splash, splashCore } = flow;
   flow.streams.forEach(s => {
     const q = range(t, s.start, s.start + s.dur);
-    s.p = 1 - Math.pow(1 - q, 1.4);
+    s.p = 1 - Math.pow(1 - q, 1.45);
     const n = Math.floor(s.p * s.seg);
     s.mesh.geometry.setDrawRange(0, n * s.radial * 6);
     s.mesh.visible = s.head.visible = n > 0;
@@ -806,17 +830,17 @@ function updateBlood(dt, dripping, t){
     s.curve.getPointAt(u, s.head.position);
     s.curve.getTangentAt(u, tan);
     s.head.quaternion.setFromUnitVectors(UP, tan);
-    s.head.scale.set(r*1.45, r*2.3, r*0.78);
+    s.head.scale.set(r*1.5, r*2.1, r*0.52);
   });
 
   if (dripping){
     flow.timer -= dt; flow.beadTimer -= dt;
     if (flow.timer <= 0){
       spawnFall(1);
-      flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.8, 1.15);
+      flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.75, 1.08);
       if (flow.queue > 0){ flow.queue--; spawnBead(); }
     }
-    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.45, 0.85); }
+    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.42, 0.80); }
   }
   const grow = 1 - clamp01(flow.timer / flow.period);
   bud.visible = dripping;
@@ -826,18 +850,19 @@ function updateBlood(dt, dripping, t){
   flow.hit = Math.max(0, flow.hit - dt*2.5);
   flow.falls.forEach(d => {
     if (!d.m.visible) return;
-    d.u += dt / 0.42;
+    d.u += dt / 0.36;
     if (d.u >= 1){ d.m.visible = false; flow.hit = 1; spawnBead(); return; }
     d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
-    const r = r0*1.2*d.k;
+    const r = r0*1.15*d.k;
     d.m.scale.set(r * (1 - d.u*0.2), r*(1.2 + d.u*1.3), r * (1 - d.u*0.2));
   });
 
-  const wet = smooth(range(t, 2.55, 3.4));
+  // Genangan basah menyebar di ujung kuku tempat tetesan jatuh
+  const wet = smooth(range(t, 2.50, 3.35));
   splash.visible = splashCore.visible = wet > 0;
-  const sp = r0 * wet * (1 + flow.hit*0.38);
-  splash.scale.set(sp*2.4, sp*2.1, sp*0.52);
-  splashCore.scale.set(sp*1.5, sp*1.35, sp*0.65);
+  const sp = r0 * wet * (1 + flow.hit*0.42);
+  splash.scale.set(sp*2.7, sp*2.2, sp*0.28);
+  splashCore.scale.set(sp*1.7, sp*1.45, sp*0.35);
 
   flow.beads.forEach(d => {
     if (!d.m.visible) return;
@@ -847,28 +872,55 @@ function updateBlood(dt, dripping, t){
     d.s.curve.getTangentAt(d.u, tan);
     d.m.quaternion.setFromUnitVectors(UP, tan);
     const r = d.s.radiusAt(d.u) * d.k;
-    d.m.scale.set(r*1.15, r*2.4, r*0.65);
+    d.m.scale.set(r*1.2, r*2.2, r*0.42);
   });
 }
 
-const tmp = new THREE.Vector3();
-
-function findMiddleFingerNailTip(surf, box){
+// Cari ujung bawah huruf R yang berdarah (src) & tepat di bawahnya pada kuku jari tengah (tip)
+function findLetterRToMiddleNail(surf, box){
   const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
-  const x = box.min.x + w * CONFIG.middleFingerX;
-  let topHit = null;
-  const step = h / 120;
-  for (let y = box.min.y + h * 0.65; y > box.min.y + h * 0.35; y -= step){
-    for (const dx of [0, -0.008, 0.008, -0.016, 0.016]){
-      const hit = surf.at(x + dx*w, y);
-      if (hit && (!topHit || hit.p.y > topHit.p.y)) topHit = hit;
+  const baseX = box.min.x + w * CONFIG.middleFingerX;
+  const step = h / 160;
+
+  let bestNail = null;
+  let bestLetterR = null;
+
+  for (const dx of [0, -0.006, 0.006, -0.012, 0.012]){
+    const x = baseX + dx * w;
+    // 1. Pindai kuku jari tengah di area tengah-bawah (sekitar 42% - 58% tinggi model)
+    let nailHit = null;
+    for (let y = box.min.y + h * 0.58; y > box.min.y + h * 0.40; y -= step){
+      const hit = surf.at(x, y);
+      if (hit){ nailHit = hit; break; }
     }
-    if (topHit && y < topHit.p.y - h*0.02) break;
+    if (!nailHit) continue;
+
+    // 2. Pindai ke atas dari kuku menuju bagian bawah lengkung huruf R yang berdarah
+    let letterHit = null;
+    for (let y = nailHit.p.y + h * 0.025; y < nailHit.p.y + h * 0.18; y += step){
+      const hit = surf.at(x, y);
+      if (hit){ letterHit = hit; break; }
+    }
+
+    if (nailHit && (!bestNail || nailHit.p.y > bestNail.p.y)){
+      bestNail = nailHit;
+      if (letterHit) bestLetterR = letterHit;
+    }
   }
-  const found = topHit
-    ? new THREE.Vector3(topHit.p.x, topHit.p.y, topHit.p.z + 0.04)
-    : new THREE.Vector3(x, box.min.y + h*0.48, box.max.z);
-  return { pos: rig.worldToLocal(found), spread: w * 0.024 };
+
+  const tipHit = bestNail || {
+    p: new THREE.Vector3(baseX, box.min.y + h * 0.49, box.max.z),
+    n: FWD.clone()
+  };
+
+  const srcWorld = bestLetterR
+    ? new THREE.Vector3(tipHit.p.x, bestLetterR.p.y, lerp(bestLetterR.p.z, tipHit.p.z, 0.5))
+    : new THREE.Vector3(tipHit.p.x, tipHit.p.y + h * 0.065, tipHit.p.z);
+
+  return {
+    src: rig.worldToLocal(srcWorld),
+    tipHit
+  };
 }
 
 /* ============ AUDIO ============ */
@@ -984,14 +1036,14 @@ function update(dt){
   });
 
   // Update darah senada warna huruf R + pantulan basah
-  bloodMat.color.set('#7a0404').multiplyScalar(body);
-  bloodMat.emissive.set('#260101').multiplyScalar(body * (1 + pulse*1.6 + bass*0.5));
-  bloodMat.envMapIntensity = body * 2.75;
+  bloodMat.color.set('#6b0202').multiplyScalar(body);
+  bloodMat.emissive.set('#220101').multiplyScalar(body * (1 + pulse*1.6 + bass*0.5));
+  bloodMat.envMapIntensity = body * 2.8;
   bloodMat.clearcoat = Math.max(0.001, body);
 
-  wetSheenMat.color.set('#b80808').multiplyScalar(body);
-  wetSheenMat.emissive.set('#3b0202').multiplyScalar(body * (1 + pulse*2.0 + bass*0.6));
-  wetSheenMat.envMapIntensity = body * 3.2;
+  wetSheenMat.color.set('#ad0606').multiplyScalar(body);
+  wetSheenMat.emissive.set('#360202').multiplyScalar(body * (1 + pulse*2.0 + bass*0.6));
+  wetSheenMat.envMapIntensity = body * 3.3;
 
   const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
@@ -1168,7 +1220,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!locked) showUI();
 });
 
-const SAVE_KEY = 'berlin-blood-v4';
+const SAVE_KEY = 'berlin-blood-v5';
 let calibSource = null;
 function calibrate(e){
   const r = renderer.domElement.getBoundingClientRect();
@@ -1176,8 +1228,8 @@ function calibrate(e){
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left)/r.width*2 - 1, -(e.clientY - r.top)/r.height*2 + 1), camera);
   const hit = ray.intersectObject(model, true)[0];
   if (!hit) return toast('Klik tepat pada objek.');
-  const p = rig.worldToLocal(hit.point.clone()); p.z += 0.03;
-  if (!calibSource){ calibSource = p; return toast('Sekarang klik kuku/ujung jari tengah yang bercincin.', 8000); }
+  const p = rig.worldToLocal(hit.point.clone()); p.z += 0.01;
+  if (!calibSource){ calibSource = p; return toast('Sekarang klik kuku jari tengah yang bercincin.', 8000); }
   buildFlow(calibSource, p);
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({ s: calibSource.toArray(), t: p.toArray() })); } catch {}
   calibSource = null; calibrating = false;
@@ -1191,7 +1243,7 @@ addEventListener('keydown', e => {
   else if (k === 'r') replay();
   else if (k === 'm') toggleMusic();
   else if (k === ' '){ e.preventDefault(); $('bPause').click(); }
-  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik titik tetesan di atas jari tengah.', 8000); }
+  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik bagian bawah huruf R.', 8000); }
   else if (k === 'x'){ try { localStorage.removeItem(SAVE_KEY); } catch {} location.reload(); }
 });
 
