@@ -158,7 +158,7 @@ const CONFIG = {
   wings: false,
   crystals: true,
   pearls: false,
-  strand: 0.045,   // panjang juntaian darah di bawah (bagian dari tinggi model)
+  strand: 0.030,   // panjang juntaian darah di bawah (bagian dari tinggi model)
   chainY: 0.205,   // tinggi lilitan rantai (0 = dasar model)
   sigil: false,
   closeup: true,
@@ -483,7 +483,7 @@ function updateClouds(t, s, level, warm, eclipse, sink){
   });
 }
 
-/* ============ BINTANG 4 SUDUT 3D DENGAN PANTULAN KROM TAJAM ============ */
+/* ============ BINTANG 4 SUDUT 3D DENGAN PANTULAN KACA MENGILAP ============ */
 function createStar3DGeometry() {
   const shape = new THREE.Shape();
   const rY = 1.0, rX = 0.78, pinch = 0.14;
@@ -508,13 +508,19 @@ function createStar3DGeometry() {
 
 const starGeo3D = createStar3DGeometry();
 const starBodyMat = new THREE.MeshPhysicalMaterial({
-  color: '#22222c',
-  metalness: 1.0,
-  roughness: 0.05,
+  color: '#f7f8fc',
+  metalness: 0.08,
+  roughness: 0.02,
+  transmission: 0.92,
+  thickness: 0.45,
+  ior: 1.52,
+  reflectivity: 1.0,
   clearcoat: 1.0,
-  clearcoatRoughness: 0.03,
+  clearcoatRoughness: 0.01,
+  specularIntensity: 1.0,
+  specularColor: '#ffffff',
   envMap: envTex,
-  envMapIntensity: 2.8,
+  envMapIntensity: 3.4,
   transparent: true,
   opacity: 0
 });
@@ -525,9 +531,9 @@ const starEdgeMat = new THREE.LineBasicMaterial({
 });
 
 const starSpecs3D = [
-  [-3.25,  1.88, -1.2, 0.34, 0.0,  1.35],
-  [ 2.58,  1.92, -1.8, 0.17, 1.7, -1.65],
-  [ 3.30, -0.72,  0.4, 0.42, 3.1,  1.15]
+  [-3.25,  1.88, -1.2, 0.21, 0.0,  1.35],
+  [ 2.58,  1.92, -1.8, 0.11, 1.7, -1.65],
+  [ 3.30, -0.72,  0.4, 0.25, 3.1,  1.15]
 ];
 
 const stars3D = starSpecs3D.map(([x, y, z, sc, ph, spd]) => {
@@ -1006,13 +1012,13 @@ function spawnBead(){
   const d = flow.beads.find(d => !d.m.visible);
   if (!d || !live.length) return;
   d.s = live[Math.floor(Math.random()*live.length)];
-  d.u = 0; d.v = rand(0.28, 0.56); d.k = rand(1.12, 1.56); d.m.visible = true;
+  d.u = 0; d.v = rand(0.28, 0.56); d.k = rand(0.90, 1.25); d.m.visible = true;
 }
 function spawnBottomDrop(idx, from){
   const d = flow.bottomDrops.find(d => !d.m.visible);
   if (!d) return;
   d.origin.copy(from);
-  d.u = 0; d.dur = rand(0.75, 1.0); d.k = rand(0.82, 1.02); d.vx = rand(-0.004, 0.004);
+  d.u = 0; d.dur = rand(0.75, 1.0); d.k = rand(0.60, 0.76); d.vx = rand(-0.003, 0.003);
   d.m.visible = true;
   d.m.position.copy(d.origin);
 }
@@ -1051,8 +1057,8 @@ function updateBlood(dt, dripping, t){
   }
   const grow = 1 - clamp01(flow.timer / flow.period);
   bud.visible = dripping;
-  bud.scale.set(r0*(0.70 + grow*0.45), r0*(0.8 + grow*1.6), r0*(0.70 + grow*0.45));
-  bud.position.copy(flow.src); bud.position.y -= r0*grow*1.15;
+  bud.scale.set(r0*(0.45 + grow*0.30), r0*(0.52 + grow*1.05), r0*(0.45 + grow*0.30));
+  bud.position.copy(flow.src); bud.position.y -= r0*grow*0.80;
 
   flow.hit = Math.max(0, flow.hit - dt*2.5);
   flow.falls.forEach(d => {
@@ -1060,8 +1066,8 @@ function updateBlood(dt, dripping, t){
     d.u += dt / 0.42;
     if (d.u >= 1){ d.m.visible = false; flow.hit = 1; spawnBead(); return; }
     d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
-    const r = r0*1.2*d.k;
-    d.m.scale.set(r * (1 - d.u*0.2), r*(1.2 + d.u*1.3), r * (1 - d.u*0.2));
+    const r = r0*0.76*d.k;
+    d.m.scale.set(r * (1 - d.u*0.2), r*(0.95 + d.u*0.95), r * (1 - d.u*0.2));
   });
 
   const wet = smooth(range(t, 2.45, 3.3));
@@ -1099,10 +1105,10 @@ function updateBlood(dt, dripping, t){
     const len = flow.strandLen*g*(0.45 + 0.55*full*full)*(idx ? 0.72 : 1);
     const tipPos = flow.bottomEnds[idx];
     strand.position.copy(tipPos);
-    strand.scale.set(r0*(0.65 - 0.25*full), Math.hypot(len, strand.userData.dz), r0*(0.65 - 0.25*full));
+    strand.scale.set(r0*(0.45 - 0.18*full), Math.hypot(len, strand.userData.dz), r0*(0.45 - 0.18*full));
     strand.rotation.x = -Math.atan2(strand.userData.dz, len);
-    const dropRx = r0*(0.58 + full*0.42);
-    const dropRy = r0*(0.68 + full*0.85);
+    const dropRx = r0*(0.40 + full*0.28);
+    const dropRy = r0*(0.46 + full*0.56);
     b.position.set(tipPos.x, tipPos.y - len - dropRy*0.45, tipPos.z + strand.userData.dz);
     b.scale.set(dropRx, dropRy, dropRx);
     if (flow.load[idx] >= 1){ spawnBottomDrop(idx, b.position); flow.load[idx] = 0; }
@@ -1114,8 +1120,8 @@ function updateBlood(dt, dripping, t){
     if (d.u >= 1){ d.m.visible = false; return; }
     const fallDist = 1.65 * (d.u * d.u);
     d.m.position.set(d.origin.x + d.vx * d.u, d.origin.y - fallDist, d.origin.z);
-    const r = r0 * 0.85 * d.k;
-    d.m.scale.set(r * (1 - d.u*0.26), r * (1.25 + d.u*1.45), r * (1 - d.u*0.26));
+    const r = r0 * 0.62 * d.k;
+    d.m.scale.set(r * (1 - d.u*0.24), r * (1.05 + d.u*1.15), r * (1 - d.u*0.24));
   });
 }
 
@@ -1204,9 +1210,24 @@ function wristInfo(box){
            rx: (b.max.x - b.min.x)/2 + 0.07, rz: (b.max.z - b.min.z)/2 + 0.07 };
 }
 
-/* ---- serpihan kristal chrome melayang di sekitar huruf ---- */
-const crystalMat = metal('#e2e2ee', 0.05, 2.3);
-crystalMat.flatShading = true;
+/* ---- serpihan kristal kaca mengilap melayang di sekitar huruf ---- */
+const crystalMat = new THREE.MeshPhysicalMaterial({
+  color: '#f8f9ff',
+  metalness: 0.06,
+  roughness: 0.02,
+  transmission: 0.92,
+  thickness: 0.4,
+  ior: 1.52,
+  reflectivity: 1.0,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.01,
+  specularIntensity: 1.0,
+  specularColor: '#ffffff',
+  envMap: envTex,
+  envMapIntensity: 3.4,
+  flatShading: true
+});
+crystalMat.userData = { color: new THREE.Color('#f8f9ff'), env: 3.4 };
 const crystalGeo = new THREE.OctahedronGeometry(1, 0);
 const floaters = [];
 function buildFloaters(){
@@ -1218,12 +1239,12 @@ function buildFloaters(){
     floaters.push({ mesh, kind, home: pos.clone(), ph, size });
   };
   // [x, y] dalam satuan setengah lebar/tinggi tulisan, z, ukuran
-  [[-1.28, 0.15, 0.3, 0.13], [-1.46, -0.90, -0.2, 0.09], [-1.12, 0.95, -0.4, 0.10], [1.28, 0.35, 0.4, 0.12],
-   [1.47, -0.70, -0.3, 0.10], [1.14, 1.00, 0.1, 0.08], [-0.72, -1.45, 0.35, 0.08], [0.72, -1.40, 0.3, 0.09],
-   [-0.38, 1.22, -0.3, 0.07], [0.46, 1.24, 0.25, 0.07]].forEach(([nx, ny, z, size], i) => {
+  [[-1.28, 0.15, 0.3, 0.08], [-1.46, -0.90, -0.2, 0.055], [-1.12, 0.95, -0.4, 0.06], [1.28, 0.35, 0.4, 0.072],
+   [1.47, -0.70, -0.3, 0.06], [1.14, 1.00, 0.1, 0.05], [-0.72, -1.45, 0.35, 0.05], [0.72, -1.40, 0.3, 0.055],
+   [-0.38, 1.22, -0.3, 0.045], [0.46, 1.24, 0.25, 0.045]].forEach(([nx, ny, z, size], i) => {
     const pos = new THREE.Vector3(cx + nx*hw, Math.min(top, cy + ny*hh), b.max.z + z);
     add(new THREE.Mesh(crystalGeo, crystalMat), 'crystal', pos, i*1.7, size);
-    if (i % 3 === 0) addSpark(pos.clone().add(new THREE.Vector3(0, size*1.3, 0.1)), 0.24, i*2.3, false);
+    if (i % 3 === 0) addSpark(pos.clone().add(new THREE.Vector3(0, size*1.3, 0.1)), 0.18, i*2.3, false);
   });
 }
 function updateFloaters(clock, enter, body, lit){
@@ -1735,7 +1756,7 @@ function update(dt){
     st.group.visible = starAlpha > 0.01;
     st.mat.opacity = starAlpha * 0.96;
     st.eMat.opacity = starAlpha * (0.75 + 0.25 * Math.sin(clock * 3.0 + st.ph));
-    st.mat.envMapIntensity = (2.6 + sunGlint * 1.8 + bass * 2.2 + pulse * 2.6) * starAlpha;
+    st.mat.envMapIntensity = (3.4 + sunGlint * 2.2 + bass * 2.4 + pulse * 2.8) * starAlpha;
     st.mat.envMapRotation.set(0, s * 0.55, 0);
 
     st.mesh.rotation.y = clock * st.spd + st.ph;
