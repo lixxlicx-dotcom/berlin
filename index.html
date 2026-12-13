@@ -553,10 +553,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.14, 0.42, 0.90)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
-  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1} },
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, tTitle:{value:null}, uTitle:{value:0} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime,uFade; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tTitle; uniform float uTime,uFade,uTitle; varying vec2 vUv;
     void main(){
       vec2 v = vUv - 0.5;
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -564,7 +564,8 @@ const grain = new ShaderPass({
       float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
       c += (g - 0.5) * 0.032;
       c *= 1.0 - smoothstep(0.36, 0.82, length(v)) * 0.55 * smoothstep(-0.45, 0.0, v.y);
-      gl_FragColor = vec4(c * uFade, 1.0);
+      vec4 ti = texture2D(tTitle, vUv);
+      gl_FragColor = vec4(mix(c * uFade, ti.rgb, ti.a * uTitle), 1.0);
     }`
 });
 composer.addPass(grain);
@@ -614,15 +615,12 @@ function setupMaterials(root){
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
     if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-    const isMetallic = (m.metalness ?? 0) > 0.35;
-    const env = isMetallic ? 1.95 : 1.35;
+    // tangan & huruf berbagi satu material: jangan paksa jadi chrome, biarkan peta metal/roughness asli GLB yang mengatur
+    const env = 1.05;
     m.envMap = envTex;
     m.envMapIntensity = env;
-    if (isMetallic) {
-      m.roughness = Math.min(m.roughness ?? 0.25, 0.20);
-    }
-    patchMaterial(m, isMetallic ? 0.54 : 0.36, isMetallic ? 1.15 : 0.35);
-    styled.push({ m, kind: isMetallic ? 'metal' : 'asli', env });
+    patchMaterial(m, 0.35, 0.25);
+    styled.push({ m, kind: 'asli', env });
   });
 }
 
@@ -1411,18 +1409,19 @@ function setRenderResolution(w, h, pr = 1) {
   shared.uAspect.value = w / h;
 }
 
-function composeFrame(ctx, W, H) {
-  ctx.drawImage(renderer.domElement, 0, 0, W, H);
-  const alpha = parseFloat($('endTitle').style.opacity) || 0;
-  if (alpha <= 0.01) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
+function makeTitleTexture(W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#e9e9ef';
   ctx.font = `${Math.round(W*0.05)}px Cinzel, "Times New Roman", serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(255,26,26,.9)'; ctx.shadowBlur = W*0.016;
   ctx.fillText('BERLIN'.split('').join(String.fromCharCode(0x2003)), W/2, H/2);
-  ctx.restore();
+  return new THREE.CanvasTexture(c);
+}
+function renderExportFrame() {
+  grain.uniforms.uTitle.value = parseFloat($('endTitle').style.opacity) || 0;
+  composer.render();
 }
 
 async function exportVideo60FPS() {
@@ -1435,6 +1434,7 @@ async function exportVideo60FPS() {
     $('recSaveLink').removeAttribute('href');
     $('recActions').style.display = 'flex';
   } finally {
+    grain.uniforms.uTitle.value = 0;
     if (renderingVideo) {
       renderingVideo = false;
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -1465,8 +1465,9 @@ async function runExport() {
   // Naikkan resolusi render ke 1920x1080 Full HD tajam selama proses ekspor
   renderingVideo = true;
   setRenderResolution(W, H, 1);
-  const out = document.createElement('canvas'); out.width = W; out.height = H;
-  const outCtx = out.getContext('2d', { alpha: false });
+  grain.uniforms.tTitle.value ||= makeTitleTexture(W, H);
+  let failReason = typeof VideoEncoder === 'undefined' ? 'WebCodecs tidak ada' : '';
+  let label = '1080p 60 FPS';
 
   let blob = null;
   let ext = 'mp4';
@@ -1515,13 +1516,12 @@ async function runExport() {
 
       for (let f = 0; f < totalFrames; f++) {
         update(f === 0 ? 0 : dt);
-        composer.render();
-        composeFrame(outCtx, W, H);
+        renderExportFrame();
         if (encoder.state !== 'configured') throw new Error('encoder berhenti');
 
         const timestamp = Math.round(f * (1_000_000 / fps));
         const duration = Math.round(1_000_000 / fps);
-        const frame = new VideoFrame(out, { timestamp, duration });
+        const frame = new VideoFrame(renderer.domElement, { timestamp, duration });
         encoder.encode(frame, { keyFrame: f % 60 === 0 });
         frame.close();
 
@@ -1541,6 +1541,7 @@ async function runExport() {
     } catch (err) {
       console.warn('WebCodecs fallback ke MediaRecorder:', err);
       blob = null;
+      failReason = err?.message || String(err);
     }
   }
 
@@ -1555,10 +1556,13 @@ async function runExport() {
     mimeType = recCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
     ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
-    const stream = out.captureStream(60);
+    // merekam real-time: 720p supaya tidak patah-patah di HP
+    setRenderResolution(1280, 720, 1);
+    label = '720p real-time';
+    const stream = renderer.domElement.captureStream(60);
     const recorder = new MediaRecorder(stream, {
       mimeType: mimeType || undefined,
-      videoBitsPerSecond: 18_000_000
+      videoBitsPerSecond: 10_000_000
     });
     const chunks = [];
     recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
@@ -1570,12 +1574,11 @@ async function runExport() {
       };
     });
 
-    recSub.textContent = 'Merekam Real-Time 1080p HD 60 FPS (11 Detik)...';
+    recSub.textContent = 'Merekam Real-Time 720p (11 Detik)...';
     seq.mode = '11s';
     replay();
     update(0);
-    composer.render();
-    composeFrame(outCtx, W, H);
+    renderExportFrame();
     recorder.start(200);
 
     await new Promise(resolve => {
@@ -1587,8 +1590,7 @@ async function runExport() {
         lastTime = now;
 
         update(stepDt);
-        composer.render();
-        composeFrame(outCtx, W, H);
+        renderExportFrame();
         recPct.textContent = `${Math.min(100, Math.round((elapsed / DURATION) * 100))}%`;
 
         if (elapsed < DURATION) {
@@ -1603,6 +1605,7 @@ async function runExport() {
   }
 
   // Kembalikan resolusi layar normal
+  grain.uniforms.uTitle.value = 0;
   renderingVideo = false;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   resize();
@@ -1613,7 +1616,7 @@ async function runExport() {
     return;
   }
 
-  const fileName = `berlin-3d-1080p-60fps.${ext}`;
+  const fileName = `berlin-3d.${ext}`;
   lastExportUrl = URL.createObjectURL(blob);
   try { lastExportFile = new File([blob], fileName, { type: ext === 'mp4' ? 'video/mp4' : 'video/webm' }); } catch {}
 
@@ -1627,7 +1630,7 @@ async function runExport() {
   if (!matchMedia('(pointer: coarse)').matches) { try { link.click(); } catch {} }
 
   recPct.textContent = '100%';
-  recSub.textContent = `Video 1080p HD 60 FPS selesai! Ketuk tombol di bawah untuk menyimpan ke HP/Galeri:`;
+  recSub.textContent = `Video selesai (${label}${label.includes('real') && failReason ? '; alasan: ' + failReason : ''}). Ketuk tombol di bawah untuk menyimpan:`;
   recActions.style.display = 'flex';
 }
 
