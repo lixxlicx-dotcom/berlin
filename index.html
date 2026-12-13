@@ -155,7 +155,9 @@ const CONFIG = {
   dripHeight: 0.045,
   rotY: 0,
   chains: true,
-  wings: true,
+  wings: false,
+  snake: true,
+  chainY: 0.205,   // tinggi lilitan rantai (0 = dasar model)
   sigil: true,
   closeup: true,
   rings: [[0.452, 0.555], [0.560, 0.515]],   // posisi cincin yang disorot [kiri-kanan, bawah-atas]
@@ -1119,37 +1121,24 @@ function buildCrawler(points, side){
   const length = curve.getLength(), n = Math.round(length/0.165/2)*2;   // genap supaya selang-selingnya tidak putus
   const mesh = new THREE.InstancedMesh(crawlGeo, chainMat, n);
   mesh.frustumCulled = false;
-  const Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tg = new THREE.Vector3(), near = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tg = new THREE.Vector3();
   const q = new THREE.Quaternion(), roll = new THREE.Quaternion(), m = new THREE.Matrix4(), sc = new THREE.Vector3();
   // dir: kiri dan kanan berjalan berlawanan arah; reveal: 0..1, rantai masuk dari sudut
   // bagian yang menjuntai bergelombang seperti tali; bagian lilitan tetap menempel di kulit
-  let settle = 1;   // 0 = baru meluncur masuk, 1 = sudah tenang
-  const wave = (u, clock, out) => {
-    curve.getPointAt(u, out);
-    const free = 1 - smooth(range(u, 0.18, 0.42));
-    out.y += Math.sin(u*17 - clock*2.3 + side)*(0.015 + 0.15*free);
-    out.z += Math.cos(u*12 - clock*1.7)*(0.008 + 0.14*free);
-    out.x += Math.sin(u*9 - clock*1.2 + side*2)*0.08*free;
-    // saat masuk: meliuk seperti ular, lalu mereda
-    const whip = (1 - settle)*(0.04 + 0.30*free);
-    out.y += Math.sin(u*24 - clock*6.0 + side)*whip;
-    out.z += Math.max(0, Math.cos(u*19 - clock*5.0))*whip*0.5;
-    return out;
-  };
+  const at = (u, out) => curve.getPointAt(u, out);
   const move = (t, clock) => {
     // meluncur utuh dari sudut (pelan-cepat-pelan), baru kemudian mulai merayap
     const enter = 0.5 - 0.5*Math.cos(Math.PI*range(t, 0.7, 4.6));
-    settle = smooth(range(t, 2.6, 5.4));
     const run = Math.max(0, t - 4.6), creep = run < 1.2 ? run*run/2.4 : run - 0.6;
     // laju naik-turun halus supaya tidak seperti ban berjalan
-    const shift = creep*(0.30 + Math.sin(run*1.3)*0.02)*(side < 0 ? 1 : -1)/length;
+    const shift = creep*0.26/length;
     for (let i = 0; i < n; i++){
       const base = (((i/n + shift) % 1) + 1) % 1;
       const u = Math.max(0, base - (1 - enter));
-      wave(u, clock, p);
-      wave(Math.min(1, u + 0.008), clock, tg).sub(wave(Math.max(0, u - 0.008), clock, near)).normalize();
+      at(u, p);
+      curve.getTangentAt(u, tg);
       q.setFromUnitVectors(Y, tg);
-      roll.setFromAxisAngle(Y, (i % 2 ? Math.PI/2 : 0) - 0.28 + Math.sin(clock*1.9 + i*0.35)*0.18);
+      roll.setFromAxisAngle(Y, (i % 2 ? Math.PI/2 : 0) - 0.28);
       q.multiply(roll);
       sc.set(0.72, 1.05, 0.72).multiplyScalar(base - (1 - enter) >= 0 ? 1 : 0);
       mesh.setMatrixAt(i, m.compose(p, q, sc));
@@ -1157,21 +1146,21 @@ function buildCrawler(points, side){
     mesh.instanceMatrix.needsUpdate = true;
   };
   move(0, 0);
-  return { mesh, curve, move, wave };
+  return { mesh, curve, move };
 }
 
 // satu rantai datang dari sudut bawah layar lalu melilit pergelangan (side: -1 kiri, 1 kanan)
 function cornerChain(side, wrist){
   const screen = (nx, ny, z) => new THREE.Vector3(
     side*nx*VIEW_H*(16/9)/2*(CAM_Z - z)/CAM_Z, -ny*VIEW_H/2*(CAM_Z - z)/CAM_Z - PIVOT_Y, z);
-  const y0 = wrist.y + (side < 0 ? 0.13 : -0.07);
+  const y0 = wrist.y + 0.08;
   const pts = [screen(1.20, 1.22, 2.9), screen(0.80, 0.90, 2.6),
                new THREE.Vector3(wrist.x + side*(wrist.rx + 0.85), y0 - 0.30, wrist.z + 0.7)];
   for (let i = 0; i <= 44; i++){
     const u = i/44, a = u*1.75*Math.PI*2;   // berakhir di belakang pergelangan supaya ujungnya tersembunyi
     pts.push(new THREE.Vector3(
       wrist.x + side*Math.cos(a)*(wrist.rx + 0.02),
-      y0 - side*u*0.32 + Math.sin(a)*0.11,
+      y0 - u*0.16 + Math.sin(a)*0.04,
       wrist.z + Math.sin(a)*(wrist.rz + 0.08)));
   }
   return buildCrawler(pts, side);
@@ -1179,13 +1168,135 @@ function cornerChain(side, wrist){
 
 // ukuran pergelangan tangan (koordinat rig), supaya lilitan rantai pas
 function wristInfo(box){
-  const h = box.max.y - box.min.y, y = box.min.y + h*0.17;
+  const h = box.max.y - box.min.y, y = box.min.y + h*CONFIG.chainY;
   const slice = sampleVertices(model, 40000).filter(v => Math.abs(v.y - y) < h*0.02);
   const b = new THREE.Box3().setFromPoints(slice);
   if (slice.length < 8) b.set(new THREE.Vector3(-0.55, y, -0.3), new THREE.Vector3(0.55, y, 0.3));
   return { x: (b.min.x + b.max.x)/2, y: y - PIVOT_Y, z: (b.min.z + b.max.z)/2,
            rx: (b.max.x - b.min.x)/2 + 0.07, rz: (b.max.z - b.min.z)/2 + 0.07 };
 }
+
+/* ---- ular hitam berperut merah gelap, merayap melilit nama dari B ke N ---- */
+function snakeSkin(){
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  // x = keliling badan (tengah = punggung, tepi = perut), y = panjang badan (diulang)
+  g.fillStyle = '#0b0b0e'; g.fillRect(0, 0, 256, 64);
+  for (let row = 0; row < 5; row++)
+    for (let col = -1; col <= 16; col++){
+      const x = col*16 + (row % 2)*8, y = row*16;
+      const belly = Math.abs(x - 128) > 82;
+      g.fillStyle = belly ? '#5c060c' : '#1d1d24';
+      g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 9); g.lineTo(x - 7, y); g.fill();
+    }
+  g.fillStyle = '#7a0a10'; g.fillRect(52, 0, 4, 64); g.fillRect(200, 0, 4, 64);   // garis merah di sisi
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const skinTex = snakeSkin();
+const snakeMat = new THREE.MeshPhysicalMaterial({ map: skinTex, bumpMap: skinTex, bumpScale: 2.2,
+  roughness: 0.30, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.12, envMap: bloodEnvTex, envMapIntensity: 1.1 });
+const snakeEye = new THREE.MeshBasicMaterial({ color: '#ff1408' });
+const snakeTongueMat = new THREE.MeshBasicMaterial({ color: '#c3101c' });
+
+function buildSnake(){
+  const b = letters;
+  const cy = (b.min.y + b.max.y)/2 - PIVOT_Y, cz = (b.min.z + b.max.z)/2;
+  const ry = (b.max.y - b.min.y)/2 + 0.08, rz = (b.max.z - b.min.z)/2 + 0.12;
+  const x0 = b.min.x - 0.10, x1 = b.max.x + 0.10;
+  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.6);
+  // lintasan tertutup: maju sambil melilit dari B ke N, lalu pulang lewat belakang huruf
+  const pts = [];
+  for (let i = 0; i <= 80; i++){
+    const u = i/80, a = Math.PI + u*Math.PI*4;
+    pts.push(new THREE.Vector3(lerp(x0, x1, u), cy + sq(Math.sin(a))*ry, cz + sq(Math.cos(a))*rz));
+  }
+  for (let i = 1; i < 14; i++)
+    pts.push(new THREE.Vector3(lerp(x1, x0, i/14), cy + Math.sin(i/14*Math.PI)*ry*0.4, cz - rz - 0.12));
+  const curve = new THREE.CatmullRomCurve3(pts, true);
+  curve.arcLengthDivisions = 1000;
+  const total = curve.getLength();
+  const front = total - (x1 - x0);           // kira-kira panjang bagian depan (B -> N)
+  const bodyLen = front*0.55, R = 0.085;
+
+  const RINGS = 150, SIDES = 12, count = (RINGS + 1)*(SIDES + 1);
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count*3), nor = new Float32Array(count*3), uv = new Float32Array(count*2), idx = [];
+  for (let i = 0; i <= RINGS; i++)
+    for (let j = 0; j <= SIDES; j++){
+      const k = i*(SIDES + 1) + j;
+      uv[k*2] = j/SIDES; uv[k*2 + 1] = i/RINGS*bodyLen*5;
+      if (i < RINGS && j < SIDES) idx.push(k, k + SIDES + 1, k + 1, k + 1, k + SIDES + 1, k + SIDES + 2);
+    }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const body = new THREE.Mesh(geo, snakeMat);
+  body.frustumCulled = false;
+
+  // kepala: rahang, mata merah, lidah bercabang (arah depan = +z)
+  const head = new THREE.Group();
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), snakeMat);
+  skull.scale.set(0.125, 0.082, 0.20); skull.position.z = 0.12;
+  head.add(skull);
+  const eyeGeo = new THREE.SphereGeometry(0.024, 10, 8);
+  for (const side of [-1, 1]){
+    const eye = new THREE.Mesh(eyeGeo, snakeEye);
+    eye.position.set(side*0.088, 0.040, 0.19);
+    head.add(eye);
+  }
+  const tongue = new THREE.Group();
+  const stem = new THREE.CylinderGeometry(0.008, 0.010, 0.14, 6); stem.rotateX(Math.PI/2); stem.translate(0, 0, 0.07);
+  tongue.add(new THREE.Mesh(stem, snakeTongueMat));
+  for (const side of [-1, 1]){
+    const fork = new THREE.CylinderGeometry(0.002, 0.007, 0.08, 5); fork.rotateX(Math.PI/2); fork.translate(0, 0, 0.04);
+    const m = new THREE.Mesh(fork, snakeTongueMat);
+    m.position.z = 0.13; m.rotation.y = side*0.45;
+    tongue.add(m);
+  }
+  tongue.position.set(0, -0.015, 0.29);
+  head.add(tongue);
+
+  const P = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), m4 = new THREE.Matrix4();
+  // bingkai di jarak d: punggung selalu menghadap keluar dari nama
+  const frame = d => {
+    const u = (((d/total) % 1) + 1) % 1;
+    curve.getPointAt(u, P); curve.getTangentAt(u, T);
+    N.set(0, P.y - cy, P.z - cz);
+    N.addScaledVector(T, -N.dot(T)).normalize();
+    B.crossVectors(N, T).normalize();
+  };
+  const atB = front*0.09, speed = front*0.86/5.8;   // kepala mengikuti sorotan kamera B -> N
+  const update = t => {
+    const dist = t < 5 ? atB*smooth(range(t, 2.6, 5.0)) : atB + (t - 5)*speed;
+    body.visible = head.visible = CONFIG.snake && t > 2.7;
+    for (let i = 0; i <= RINGS; i++){
+      const f = i/RINGS;                              // 0 = ekor, 1 = leher
+      const d = dist - bodyLen*(1 - f);
+      frame(Math.max(0, d));
+      const taper = Math.pow(smooth(clamp01(f/0.45)), 0.8);
+      const r = d < 0 ? 0 : R*(0.10 + 0.90*taper)*(1 - 0.16*smooth(range(f, 0.90, 1)));
+      for (let j = 0; j <= SIDES; j++){
+        const a = (j/SIDES - 0.5)*Math.PI*2, c = Math.cos(a), sn = Math.sin(a), k = (i*(SIDES + 1) + j)*3;
+        const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
+        nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
+        pos[k] = P.x + nx*r; pos[k + 1] = P.y + ny*r; pos[k + 2] = P.z + nz*r;
+      }
+    }
+    geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = true;
+    frame(dist);
+    head.position.copy(P);
+    head.quaternion.setFromRotationMatrix(m4.makeBasis(B.crossVectors(N, T).normalize(), N, T));
+    const flick = Math.max(0, Math.sin(t*3.4));
+    tongue.visible = flick > 0.35;
+    tongue.scale.z = 0.4 + flick*0.8;
+  };
+  update(0);
+  return { body, head, update };
+}
+let snake = null;
 
 /* ---- kilap berkedip di nama, cincin, sayap, dan rantai ---- */
 const sparks = [];
@@ -1216,7 +1327,7 @@ function buildSparks(w, cx, cy, zw){
   // cincin
   if (flow) flow.rings.forEach((r, i) => addSpark(new THREE.Vector3(r.x, r.y, r.z + 0.10), 0.26, 2.2 + i*2.6, true));
   // ujung bulu sayap
-  for (const side of [-1, 1])
+  if (CONFIG.wings) for (const side of [-1, 1])
     [[34, 0.33, 0], [7, 0.43, 2], [-19, 0.30, 4]].forEach(([deg, len, i]) => {
       const a = THREE.MathUtils.degToRad(deg), L = len*w*0.92;
       addSpark(new THREE.Vector3(cx + side*(w*0.36 + Math.cos(a)*L), cy + Math.sin(a)*L + 0.16 - i*0.085, zw + 0.55),
@@ -1276,7 +1387,7 @@ scene.add(embers);
 function updateShine(t, clock, lit){
   const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
   chainPaths.forEach((c, i) => {
-    c.wave((clock*0.10 + i*0.27) % 1, clock, c.glint.position);
+    c.curve.getPointAt((clock*0.10 + i*0.27) % 1, c.glint.position);
     c.glint.position.z += 0.08;
     c.glint.scale.setScalar(0.14 + flash(i*1.6)*0.34);
     c.glint.material.opacity = lit * smooth(range(t, 4.4, 5.2)) * (0.25 + 0.75*flash(i*1.6));
@@ -1371,13 +1482,16 @@ function buildHalo(box){
   sigilHolder.add(sigil);
   haloRig.children.filter(o => o.userData.chain).forEach(o => haloRig.remove(o));
   const wrist = wristInfo(box);
-  for (const side of [-1, 1]){
+  for (const side of [1]){
     const chain = cornerChain(side, wrist), glint = makeGlint();
     chain.mesh.userData.chain = glint.userData.chain = true;
     haloRig.add(chain.mesh, glint);
-    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint, move: chain.move, wave: chain.wave });
+    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint, move: chain.move });
   }
   buildSparks(w, cx, cy, box.min.z - 0.35);
+  snake = buildSnake();
+  snake.body.userData.chain = snake.head.userData.chain = true;
+  haloRig.add(snake.body, snake.head);
   wings = [1, -1].map(side => {
     const g = new THREE.Group();
     g.position.set(cx + side*w*0.36, cy, box.min.z - 0.35);
@@ -1402,6 +1516,13 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   wingPair.visible = CONFIG.wings;
   chainPaths.forEach(c => { c.mesh.visible = c.glint.visible = CONFIG.chains; });
   updateSparks(clock, lit);
+  if (snake){
+    snake.update(t);
+    snakeMat.color.setScalar(body);
+    snakeMat.envMapIntensity = 1.1*lit;
+    snakeEye.color.set('#ff1408').multiplyScalar(body);
+    snakeTongueMat.color.set('#c3101c').multiplyScalar(body);
+  }
   chainPaths.forEach(c => c.move?.(t, clock));
   if (sigil){
     sigil.rotation.z = clock*0.12;
