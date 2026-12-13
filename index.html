@@ -121,7 +121,7 @@ const CONFIG = {
   offsetY: 0.36,
   swayPeriod: 5.6,
   exposure: 0.98,
-  cloudDensity: 1.25,
+  cloudDensity: 1.32,
   flare: 0.88,
   bloodColor: '',
   tipX: 0.515,
@@ -280,51 +280,108 @@ const bgMat = new THREE.ShaderMaterial({
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ============ KABUT HALUS SEPERTI REFERENSI IMG_5530_2 (BERSIH DI UJUNG TANGAN BAWAH) ============ */
+/* ============ KABUT HALUS BERTEKSTUR ORGANIK & BERGULUNG HIDUP ============ */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
 
-function softMistTexture(seed){
+function livingFogTexture(seed){
   const S = 256;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  const d = img.data;
   const rng = seeded(seed * 733 + 19);
 
-  // Kumpulan gumpalan kabut Gaussian super-lembut (tanpa garis tepi keras / tanpa bentuk awan kartun)
-  for (let i = 0; i < 22; i++) {
-    const ang = (i / 22) * Math.PI * 2 + rng() * 0.5;
-    const dist = rng() * 0.24;
-    const cx = S * (0.5 + Math.cos(ang) * dist * 1.15);
-    const cy = S * (0.52 + Math.sin(ang) * dist * 0.65);
-    const rx = S * (0.26 + rng() * 0.22);
+  // Sub-kumpalan kabut internal agar bentuknya tidak bulat simetris
+  const puffs = Array.from({ length: 14 }, (_, i) => {
+    const ang = (i / 14) * Math.PI * 2 + rng() * 0.6;
+    const dist = 0.06 + rng() * 0.30;
+    return {
+      x: Math.cos(ang) * dist * 1.18,
+      y: Math.sin(ang) * dist * 0.72 + 0.02,
+      rx: 0.34 + rng() * 0.24,
+      ry: 0.28 + rng() * 0.20,
+      w: 0.65 + rng() * 0.55
+    };
+  });
 
-    const grad = g.createRadialGradient(cx, cy, 0, cx, cy, rx);
-    const a0 = 0.06 + rng() * 0.06;
-    grad.addColorStop(0.0, `rgba(255, 255, 255, ${a0.toFixed(3)})`);
-    grad.addColorStop(0.45, `rgba(255, 255, 255, ${(a0 * 0.52).toFixed(3)})`);
-    grad.addColorStop(0.78, `rgba(255, 255, 255, ${(a0 * 0.14).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+  const hash2 = (x, y) => {
+    const h = Math.sin(x * 127.1 + y * 311.7 + seed * 47.9) * 43758.5453;
+    return h - Math.floor(h);
+  };
+  const vnoise = (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    return (hash2(ix, iy) * (1 - ux) + hash2(ix + 1, iy) * ux) * (1 - uy)
+         + (hash2(ix, iy + 1) * (1 - ux) + hash2(ix + 1, iy + 1) * ux) * uy;
+  };
+  // FBM halus 4 oktaf untuk serat asap & kedalaman volume kabut
+  const fbm2 = (x, y) => {
+    let v = 0, a = 0.52, f = 1.0;
+    for (let i = 0; i < 4; i++) {
+      v += a * vnoise(x * f + i * 7.3, y * f - i * 4.1);
+      f *= 2.04;
+      a *= 0.48;
+    }
+    return v;
+  };
 
-    g.fillStyle = grad;
-    g.beginPath();
-    g.arc(cx, cy, rx, 0, Math.PI * 2);
-    g.fill();
+  for (let py = 0; py < S; py++) {
+    const ny = (py / S) * 2 - 1;
+    for (let px = 0; px < S; px++) {
+      const nx = (px / S) * 2 - 1;
+
+      // Domain warping supaya serat asap melengkung alami seperti hembusan angin
+      const wx = fbm2(nx * 2.1 + 1.4, ny * 2.1 - 0.8) - 0.5;
+      const wy = fbm2(nx * 2.1 - 2.2, ny * 2.1 + 1.9) - 0.5;
+      const detail = fbm2((nx + wx * 0.65) * 3.4, (ny + wy * 0.65) * 3.4);
+      const ridge = 1.0 - Math.abs(detail * 2.0 - 1.0); // lekukan gulungan asap
+
+      let envelope = 0;
+      for (let i = 0; i < puffs.length; i++) {
+        const p = puffs[i];
+        const dx = (nx + wx * 0.24 - p.x) / p.rx;
+        const dy = (ny + wy * 0.20 - p.y) / p.ry;
+        const r2 = dx * dx + dy * dy;
+        if (r2 < 1.35) {
+          const gVal = Math.exp(-r2 * 2.35) * p.w;
+          envelope += gVal;
+        }
+      }
+
+      // Redam tepi luar canvas supaya tidak pernah terlihat kotak
+      const edgeGuard = Math.exp(-(nx * nx * 1.15 + ny * ny * 1.35));
+      const density = clamp01((envelope * 0.34) * (0.58 + 0.62 * detail + 0.25 * ridge) * edgeGuard);
+      const alpha = Math.pow(density, 1.18);
+      if (alpha <= 0.002) continue;
+
+      // Pencahayaan 3D: bagian atas puncak gulungan kabut lebih terang, bagian cekung & bawah lebih berbayang
+      const topHighlight = clamp01(0.68 - ny * 0.42);
+      const volumeShade = clamp01(0.36 + topHighlight * 0.44 + detail * 0.24 + ridge * 0.14);
+      const lum = Math.round(92 + volumeShade * 163);
+
+      const idx = (py * S + px) * 4;
+      d[idx] = lum;
+      d[idx + 1] = lum;
+      d[idx + 2] = lum;
+      d[idx + 3] = Math.round(alpha * 228);
+    }
   }
-
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-const puffs = [softMistTexture(11), softMistTexture(29), softMistTexture(53), softMistTexture(89)];
+const puffs = [livingFogTexture(11), livingFogTexture(29), livingFogTexture(53), livingFogTexture(89)];
 
-// Lapisan kabut tipis & menyatu seperti IMG_5530_2; lapisan depan (z > 0) diposisikan sangat rendah
-// dan menipis di tengah bawah agar ujung pergelangan tangan, gelang hitam & tetesan darah jatuh tidak tertutup kabut
+// Lapisan kabut bertekstur organik; lapisan depan (z > 0) rendah & terbuka di tengah bawah agar ujung tangan bersih
 const CLOUD_LAYERS = [
-  { z:-3.8, y:0.065,  size:0.78, n:22, a:0.68, speed: 0.06, sway:0.09, waveAmp:0.022, waveFreq:2.5, dark:[0.62,0.38,0.38], warm:[1.02,0.74,0.68] },
-  { z:-2.1, y:0.024,  size:0.66, n:26, a:0.74, speed:-0.10, sway:0.17, waveAmp:0.018, waveFreq:3.0, dark:[0.76,0.58,0.58], warm:[1.12,0.90,0.86] },
-  { z:-0.6, y:-0.016, size:0.54, n:28, a:0.76, speed: 0.14, sway:0.25, waveAmp:0.014, waveFreq:3.5, dark:[0.86,0.76,0.76], warm:[1.20,1.02,0.98] },
-  { z: 1.5, y:-0.095, size:0.42, n:22, a:0.56, speed:-0.18, sway:0.34, waveAmp:0.010, waveFreq:3.0, dark:[0.93,0.86,0.86], warm:[1.26,1.12,1.08] },
-  { z: 2.6, y:-0.132, size:0.38, n:18, a:0.48, speed: 0.22, sway:0.42, waveAmp:0.008, waveFreq:3.5, dark:[0.97,0.93,0.93], warm:[1.30,1.18,1.14] },
+  { z:-3.8, y:0.068,  size:0.78, n:22, a:0.76, speed: 0.08, sway:0.10, waveAmp:0.030, waveFreq:2.8, dark:[0.58,0.34,0.34], warm:[1.04,0.74,0.68] },
+  { z:-2.1, y:0.026,  size:0.66, n:26, a:0.84, speed:-0.13, sway:0.18, waveAmp:0.026, waveFreq:3.4, dark:[0.74,0.56,0.56], warm:[1.14,0.90,0.86] },
+  { z:-0.6, y:-0.014, size:0.54, n:28, a:0.86, speed: 0.18, sway:0.26, waveAmp:0.022, waveFreq:4.0, dark:[0.86,0.74,0.74], warm:[1.22,1.04,1.00] },
+  { z: 1.5, y:-0.095, size:0.42, n:22, a:0.64, speed:-0.24, sway:0.35, waveAmp:0.015, waveFreq:3.2, dark:[0.93,0.86,0.86], warm:[1.28,1.14,1.10] },
+  { z: 2.6, y:-0.132, size:0.38, n:18, a:0.56, speed: 0.29, sway:0.44, waveAmp:0.012, waveFreq:3.8, dark:[0.97,0.93,0.93], warm:[1.32,1.20,1.16] },
 ];
 
 const cloudRand = seeded(4242);
@@ -336,17 +393,18 @@ CLOUD_LAYERS.forEach((L, li) => {
     const matA = new THREE.MeshBasicMaterial({ map: puffs[(i + li) % puffs.length], transparent: true, depthWrite: false });
     const matB = new THREE.MeshBasicMaterial({ map: puffs[(i + li + 2) % puffs.length], transparent: true, depthWrite: false });
     const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matA);
-    const backLobe = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.85), matB);
-    backLobe.position.set(0.16, -0.04, -0.18);
+    const backLobe = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.88), matB);
+    backLobe.position.set(0.14, -0.03, -0.18);
     cluster.add(backLobe, front);
     cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
     scene.add(cluster);
     return {
-      cluster, matA, matB,
+      cluster, front, backLobe, matA, matB,
       u: (i + cloudRand()*0.42) / L.n,
-      dy: (cloudRand()-0.5)*0.032,
-      k: 0.86 + cloudRand()*0.62,
+      dy: (cloudRand()-0.5)*0.036,
+      k: 0.84 + cloudRand()*0.66,
       ph: cloudRand()*6.28,
+      spin: (cloudRand() < 0.5 ? -1 : 1) * (0.04 + cloudRand()*0.06),
       flip: cloudRand() < 0.5 ? -1 : 1
     };
   });
@@ -363,32 +421,38 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const edge = smooth(clamp01(Math.min(u, 1-u) / 0.12));
       const xPos = -span + u*span*2 - s*L.sway;
 
-      // Kabut depan (z > 0) menipis & turun di area tengah bawah supaya ujung tangan & tetesan darah jatuh bersih
+      // Kabut depan (z > 0) menipis & turun di tengah bawah agar ujung pergelangan tangan & tetesan darah jatuh bersih
       const centerMask = Math.exp(-Math.pow(xPos / 1.65, 2));
       const centerDip = L.z > 0 ? centerMask * 0.085 : 0;
 
-      const spatialWave = Math.sin(u * Math.PI * 2 * L.waveFreq + li * 1.4) * L.waveAmp
-                        + Math.sin(u * Math.PI * 2 * (L.waveFreq * 2.0) - t * 0.6 + c.ph) * (L.waveAmp * 0.4);
-      const bob = Math.sin(t * 1.05 + c.ph + u * 6.0) * 0.012;
+      const spatialWave = Math.sin(u * Math.PI * 2 * L.waveFreq + li * 1.4 - t * 0.35) * L.waveAmp
+                        + Math.sin(u * Math.PI * 2 * (L.waveFreq * 2.1) + t * 0.85 + c.ph) * (L.waveAmp * 0.48);
+      const bob = Math.sin(t * 1.35 + c.ph + u * 7.0) * 0.016;
+      const breathe = 1 + 0.09 * Math.sin(t * 0.95 + c.ph) + 0.05 * Math.cos(t * 1.6 - c.ph);
 
-      const size = L.size * L.halfH * 2 * c.k * (1 + 0.04*Math.sin(t*0.7 + c.ph));
+      const size = L.size * L.halfH * 2 * c.k * breathe;
       const rise = (L.y + c.dy + spatialWave + bob - centerDip + sink*0.07) * L.halfH * 2;
 
       c.cluster.position.set(xPos, -L.halfH + rise, L.z);
-      c.cluster.scale.set(size*1.85*c.flip, size*1.05, 1);
-      c.cluster.rotation.z = Math.cos(u * Math.PI * 2 * L.waveFreq + li) * 0.05 + 0.03*Math.sin(t*0.35 + c.ph);
-      c.cluster.rotation.y = -s * 0.14;
+      c.cluster.scale.set(size*1.85*c.flip, size*1.08, 1);
+      c.cluster.rotation.z = Math.cos(u * Math.PI * 2 * L.waveFreq + li) * 0.06 + 0.05*Math.sin(t*0.55 + c.ph);
+      c.cluster.rotation.y = -s * 0.16;
+
+      // Rotasi berlawanan antara lapisan depan & belakang menciptakan efek gulungan asap hidup
+      c.front.rotation.z = Math.sin(t * 0.42 + c.ph) * 0.14 + t * c.spin;
+      c.backLobe.rotation.z = -Math.cos(t * 0.38 + c.ph) * 0.16 - t * c.spin * 0.8;
+      c.backLobe.position.x = 0.12 + Math.sin(t * 0.7 + c.ph) * 0.07;
 
       const centerFade = L.z > 0 ? (1 - centerMask * 0.92) : 1;
       const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis * centerFade;
       c.matA.opacity = op;
-      c.matB.opacity = op * 0.85;
+      c.matB.opacity = op * 0.88;
       const l = 0.48 + 0.52*level;
       const rCol = lerp(L.dark[0], L.warm[0], wMix)*l;
       const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
       const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
       c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
-      c.matB.color.setRGB(rCol*0.72, gCol*0.72, bCol*0.75, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.66, gCol*0.66, bCol*0.70, THREE.SRGBColorSpace);
     });
   });
 }
