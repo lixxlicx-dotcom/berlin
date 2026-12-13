@@ -116,13 +116,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 /* ============ PENGATURAN KOMPOSISI ============ */
 const CONFIG = {
   textWidth: 0.50,
-  bottomBleed: -0.035,
+  bottomBleed: -0.045,
   topLimit: 0.93,
-  offsetY: 0.34,
+  offsetY: 0.36,
   swayPeriod: 5.6,
   exposure: 0.98,
-  cloudDensity: 1.55,
-  flare: 0.90,
+  cloudDensity: 1.48,
+  flare: 0.88,
   bloodColor: '',
   tipX: 0.515,
   tipY: 0.77,
@@ -163,30 +163,34 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV, 16/9, 0.1, 100);
 camera.position.set(0, 0, CAM_Z);
 
-/* ============ STUDIO ENVIRONMENT UNTUK PANTULAN KROM, RANTAI, KAWAT, CINCIN & DARAH ============ */
+/* ============ DUA STUDIO ENVIRONMENT TERPISAH ============
+   1) envTex: untuk logam BERLIN, rantai, kawat duri, cincin & bintang (pantulan cerah & merah-hangat)
+   2) bloodEnvTex: khusus untuk darah basah (kilau putih tajam tanpa pantulan warna merah/pink) */
 const pmrem = new THREE.PMREMGenerator(renderer);
-function studioEnvironment(){
+function studioEnvironment(includeRedBounce){
   const room = new THREE.Scene();
   room.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.03, 0.008, 0.008), side: THREE.BackSide })));
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(includeRedBounce ? 0.03 : 0.015, 0.008, 0.008), side: THREE.BackSide })));
   const panel = (w, h, pos, rgb) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
   };
-  // Softbox atas & sinar matahari kanan atas yang cerah untuk pantulan logam tajam
+  // Softbox atas & sinar matahari kanan atas untuk kilau realistis
   panel(16, 1.4, [0, 7.2, 6],     [6.8, 6.4, 6.1]);
-  panel(4.2, 11, [7.2, 5.2, 4.8],  [9.2, 7.2, 5.8]);
-  panel(2.0, 4.5, [4.8, 6.5, 5.5], [11.0, 9.2, 7.6]);
-  panel(1.6, 11, [-9, 1.2, 4],     [4.6, 4.2, 4.4]);
-  // Pantulan merah hangat dari langit & awan bawah ke bagian bawah huruf, rantai & darah
-  panel(14, 3.5, [0, -1, 10],      [0.42, 0.24, 0.24]);
-  panel(18, 3.2, [0, -7, 3],       [3.2, 0.22, 0.12]);
-  panel(6.5, 9,  [9, 1, -3],       [4.4, 0.28, 0.16]);
-  panel(6.5, 9,  [-9, 0, -4],      [2.8, 0.08, 0.06]);
+  panel(4.2, 11, [7.2, 5.2, 4.8],  [9.2, 7.6, 6.4]);
+  panel(2.0, 4.5, [4.8, 6.5, 5.5], [11.0, 9.6, 8.4]);
+  panel(1.6, 11, [-9, 1.2, 4],     [4.6, 4.4, 4.6]);
+  if (includeRedBounce) {
+    panel(14, 3.5, [0, -1, 10],    [0.42, 0.24, 0.24]);
+    panel(18, 3.2, [0, -7, 3],     [3.2, 0.22, 0.12]);
+    panel(6.5, 9,  [9, 1, -3],     [4.4, 0.28, 0.16]);
+    panel(6.5, 9,  [-9, 0, -4],    [2.8, 0.08, 0.06]);
+  }
   return pmrem.fromScene(room, 0.012).texture;
 }
-const envTex = studioEnvironment();
+const envTex = studioEnvironment(true);
+const bloodEnvTex = studioEnvironment(false);
 scene.environment = envTex;
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -199,7 +203,7 @@ controls.minPolarAngle = Math.PI * 0.35;
 controls.maxPolarAngle = Math.PI * 0.65;
 controls.saveState();
 
-/* ============ LAMPU & CAHAYA MATAHARI AGAK SILAU ============ */
+/* ============ LAMPU & CAHAYA MATAHARI ============ */
 const hemi = new THREE.HemisphereLight('#fff0ea', '#4a0606', 0.44);
 const key  = new THREE.DirectionalLight('#fff4ee', 1.65); key.position.set(-4, 2.5, 5);
 const rimRight = new THREE.DirectionalLight('#ff5a36', 3.4); rimRight.position.set(5.5, 3.8, -2);
@@ -253,7 +257,6 @@ const bgMat = new THREE.ShaderMaterial({
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
 
-      // Matahari kanan atas agak silau dengan inti cahaya hangat & pancaran sun-rays
       vec2 src = vec2(uAspect*0.47 + uSway*0.06, 1.04);
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
       float rays = pow(0.5 + 0.5*sin(a*16.0 + uSway*2.0 + uTime*0.28), 3.6)
@@ -261,7 +264,6 @@ const bgMat = new THREE.ShaderMaterial({
       float sunBoost = 0.92 + uSunGlint * 0.58;
       vec3 sunGlow = vec3(1.0,0.88,0.74) * sunBoost * (rays*0.24*exp(-r*1.12) + exp(-r*r*4.6)*0.56 + exp(-r*r*22.0)*0.48);
 
-      // Lengkungan lens flare pelangi lembut di sisi kiri
       vec2 arcCenter = vec2(0.26 + uSway*0.03, 0.34);
       float arcDist = length((p - arcCenter) * vec2(0.86, 1.0));
       float band = (arcDist - 0.90) * 12.5;
@@ -281,137 +283,96 @@ const bgMat = new THREE.ShaderMaterial({
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ============ AWAN 3D CUMULUS NYATA (MULTI-SCALE VOLUMETRIC PUFFS + RIM LIGHT) ============ */
+/* ============ KABUT AWAN 3D SMOOTH BERGELOMBANG (TIDAK BERBINTIK & BERSIH DI UJUNG TANGAN BAWAH) ============ */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
 
-function realistic3DCloudTexture(seed){
+function smooth3DFogCloudTexture(seed){
   const S = 256;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const img = g.createImageData(S, S);
   const d = img.data;
-  const rng = seeded(seed * 1301 + 17);
+  const rng = seeded(seed * 977 + 31);
 
-  // Hash & 3D-like value noise untuk tepi kapas organik
+  const lobes = [];
+  lobes.push({ x:  0.00, y: -0.22, r: 0.46, light: 1.00 });
+  lobes.push({ x: -0.25, y: -0.10, r: 0.40, light: 0.92 });
+  lobes.push({ x:  0.25, y: -0.12, r: 0.41, light: 0.95 });
+  lobes.push({ x: -0.46, y:  0.06, r: 0.36, light: 0.80 });
+  lobes.push({ x:  0.46, y:  0.05, r: 0.37, light: 0.84 });
+  lobes.push({ x: -0.14, y:  0.08, r: 0.38, light: 0.76 });
+  lobes.push({ x:  0.16, y:  0.07, r: 0.39, light: 0.78 });
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + rng() * 0.4;
+    const dist = 0.22 + rng() * 0.34;
+    const lx = Math.cos(ang) * dist * 1.15;
+    const ly = Math.sin(ang) * dist * 0.62 - 0.04;
+    lobes.push({
+      x: lx,
+      y: ly,
+      r: 0.18 + rng() * 0.14,
+      light: clamp01(0.75 - ly * 0.65 + (rng() - 0.5) * 0.12)
+    });
+  }
+
+  // Hanya 2 oktaf noise berfrekuensi sangat rendah supaya permukaan kabut 3D mulus & lembut (tidak berbintik)
   const hash2 = (x, y) => {
-    const h = Math.sin(x * 127.1 + y * 311.7 + seed * 71.3) * 43758.5453123;
+    const h = Math.sin(x * 127.1 + y * 311.7 + seed * 53.3) * 43758.5453;
     return h - Math.floor(h);
   };
-  const vnoise = (x, y) => {
+  const snoise = (x, y) => {
     const ix = Math.floor(x), iy = Math.floor(y);
     const fx = x - ix, fy = y - iy;
     const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
     return (hash2(ix, iy) * (1 - ux) + hash2(ix + 1, iy) * ux) * (1 - uy)
          + (hash2(ix, iy + 1) * (1 - ux) + hash2(ix + 1, iy + 1) * ux) * uy;
   };
-  const fbm = (x, y) => {
-    let v = 0, a = 0.52, f = 1.0;
-    for (let o = 0; o < 5; o++) {
-      v += a * vnoise(x * f, y * f);
-      f *= 2.07; a *= 0.48;
-    }
-    return v;
-  };
-  // Cauliflower billow noise: menciptakan gumpalan kecil bertumpuk di dalam gumpalan besar
-  const cauliflower = (x, y) => {
-    let v = 0, a = 0.55, f = 1.0;
-    for (let o = 0; o < 4; o++) {
-      const n = vnoise(x * f, y * f);
-      const bump = 1.0 - Math.abs(n * 2.0 - 1.0);
-      v += a * Math.pow(bump, 1.35);
-      f *= 2.18; a *= 0.46;
-    }
-    return v;
-  };
 
-  // Kumpulan inti gumpalan awan 3D (x, y, z-depth, radius)
-  const puffs3D = [
-    { x:  0.00, y: -0.20, z:  0.35, r: 0.42 },
-    { x: -0.25, y: -0.08, z:  0.22, r: 0.36 },
-    { x:  0.26, y: -0.10, z:  0.28, r: 0.37 },
-    { x: -0.45, y:  0.08, z:  0.05, r: 0.31 },
-    { x:  0.46, y:  0.06, z:  0.10, r: 0.32 },
-    { x: -0.12, y:  0.08, z:  0.30, r: 0.34 },
-    { x:  0.15, y:  0.07, z:  0.32, r: 0.35 },
-  ];
-  for (let i = 0; i < 14; i++) {
-    const ang = (i / 14) * Math.PI * 2 + rng() * 0.5;
-    const dist = 0.24 + rng() * 0.32;
-    puffs3D.push({
-      x: Math.cos(ang) * dist * 1.15,
-      y: Math.sin(ang) * dist * 0.58 - 0.03,
-      z: (rng() - 0.3) * 0.4,
-      r: 0.14 + rng() * 0.14
-    });
-  }
-
-  // Hitung tinggi permukaan 3D awan (heightfield) agar bisa hitung normal pencahayaan 3D sungguhan
-  const H = new Float32Array(S * S);
   for (let py = 0; py < S; py++) {
     const ny = (py / S) * 2 - 1;
-    const baseCut = ny > 0.26 ? smooth(clamp01((0.70 - ny) / 0.44)) : 1.0;
-    for (let px = 0; px < S; px++) {
-      if (baseCut <= 0.001) continue;
-      const nx = (px / S) * 2 - 1;
-      const warpX = fbm(px * 0.032, py * 0.032) - 0.5;
-      const warpY = fbm(px * 0.032 + 5.2, py * 0.032 + 3.1) - 0.5;
-      const wx = nx + warpX * 0.22;
-      const wy = ny + warpY * 0.18;
+    const bottomFlatten = ny > 0.24 ? smooth(clamp01((0.72 - ny) / 0.48)) : 1.0;
+    if (bottomFlatten <= 0.001) continue;
 
-      let macro = 0;
-      for (let i = 0; i < puffs3D.length; i++) {
-        const P = puffs3D[i];
-        const dx = (wx - P.x) / P.r;
-        const dy = (wy - P.y) / (P.r * 0.88);
+    for (let px = 0; px < S; px++) {
+      const nx = (px / S) * 2 - 1;
+      const n1 = snoise(px * 0.024, py * 0.024) * 0.05;
+      const n2 = snoise(px * 0.048, py * 0.048) * 0.02;
+      const wobble = n1 + n2 - 0.035;
+
+      let field = 0;
+      let shadeAcc = 0;
+      let weightAcc = 0;
+
+      for (let i = 0; i < lobes.length; i++) {
+        const L = lobes[i];
+        const dx = (nx - L.x) / L.r;
+        const dy = (ny - L.y) / (L.r * 0.92);
         const d2 = dx * dx + dy * dy;
-        if (d2 < 1.35) {
-          const h = Math.max(0, 1.0 - d2 * 0.82);
-          macro = Math.max(macro, h * (0.85 + P.z * 0.25)) + h * h * 0.24;
+        if (d2 < 1.45) {
+          const dome = Math.max(0, 1.0 - d2 * 0.78);
+          const contrib = dome * dome;
+          field += contrib;
+          const localShade = clamp01(L.light * (0.64 + 0.46 * dome - dy * 0.28));
+          shadeAcc += localShade * contrib;
+          weightAcc += contrib;
         }
       }
-      const micro = cauliflower(px * 0.048 + warpX * 1.4, py * 0.048 + warpY * 1.4);
-      const fine  = fbm(px * 0.11, py * 0.11);
-      H[py * S + px] = Math.max(0, (macro * 0.78 + micro * 0.34 + fine * 0.12 - 0.22) * baseCut);
-    }
-  }
 
-  // Arah cahaya matahari dari kanan atas depan (0.55, -0.68, 0.48)
-  const lx = 0.55, ly = -0.68, lz = 0.48;
+      const raw = (field + wobble) * bottomFlatten;
+      // Transisi tepi kabut yang sangat halus & lembut
+      const alpha = Math.pow(smooth(clamp01((raw - 0.12) / 0.42)), 1.08);
+      if (alpha <= 0.002) continue;
 
-  for (let py = 0; py < S; py++) {
-    const ny = (py / S) * 2 - 1;
-    for (let px = 0; px < S; px++) {
-      const h = H[py * S + px];
-      if (h <= 0.002) continue;
-
-      // Gradien permukaan 3D (Sobel/central difference) untuk normal lighting & silver-lining rim
-      const hL = H[py * S + Math.max(0, px - 2)];
-      const hR = H[py * S + Math.min(S - 1, px + 2)];
-      const hU = H[Math.max(0, py - 2) * S + px];
-      const hD = H[Math.min(S - 1, py + 2) * S + px];
-
-      const nx3 = (hL - hR) * 2.8;
-      const ny3 = (hU - hD) * 2.8;
-      const nz3 = 0.55;
-      const invLen = 1.0 / Math.hypot(nx3, ny3, nz3);
-      const ndotl = Math.max(0, (nx3 * lx + ny3 * ly + nz3 * lz) * invLen);
-
-      // Ambient occlusion di celah lipatan & bagian bawah awan
-      const ao = clamp01(0.36 + h * 0.95 - Math.max(0, ny) * 0.34);
-      // Silver-lining (cahaya tembus di tepi tipis awan)
-      const edgeThin = clamp01(1.0 - h * 2.1);
-      const silverLining = edgeThin * clamp01(0.45 - ny * 0.55 + (px / S) * 0.35) * 0.48;
-
-      const shade = clamp01(ao * (0.42 + ndotl * 0.72) + silverLining);
-      // Tepi kapas lembut (tidak seperti potongan stiker keras)
-      const alpha = Math.pow(smooth(clamp01(h / 0.30)), 0.88);
+      const domeShade = weightAcc > 0 ? shadeAcc / weightAcc : 0.6;
+      const globalVert = clamp01(0.66 - ny * 0.50);
+      const finalShade = clamp01(domeShade * 0.68 + globalVert * 0.38);
+      const lum = Math.round(78 + finalShade * 177);
 
       const idx = (py * S + px) * 4;
-      // R sedikit lebih tinggi daripada B agar bayangan dalam awan bernuansa hangat-kemerahan, bukan abu-abu mati
-      d[idx]     = Math.round(clamp01(0.24 + shade * 0.76) * 255);
-      d[idx + 1] = Math.round(clamp01(0.16 + shade * 0.82) * 255);
-      d[idx + 2] = Math.round(clamp01(0.16 + shade * 0.82) * 255);
-      d[idx + 3] = Math.round(alpha * 244);
+      d[idx] = lum;
+      d[idx + 1] = lum;
+      d[idx + 2] = lum;
+      d[idx + 3] = Math.round(alpha * 240);
     }
   }
   g.putImageData(img, 0, 0);
@@ -420,14 +381,16 @@ function realistic3DCloudTexture(seed){
   return t;
 }
 
-const puffs = [realistic3DCloudTexture(11), realistic3DCloudTexture(29), realistic3DCloudTexture(53), realistic3DCloudTexture(89)];
+const puffs = [smooth3DFogCloudTexture(11), smooth3DFogCloudTexture(29), smooth3DFogCloudTexture(53), smooth3DFogCloudTexture(89)];
 
+// Lapisan kabut 3D smooth; lapisan depan (z > 0) diposisikan rendah & terbelah di tengah bawah
+// supaya ujung tangan bawah, gelang hitam, dan tetesan darah jatuh terlihat jelas tanpa terhalang kabut
 const CLOUD_LAYERS = [
-  { z:-3.8, y:0.062,  size:0.58, n:18, a:0.86, speed: 0.06, sway:0.09, waveAmp:0.044, waveFreq:3.0, dark:[0.58,0.34,0.34], warm:[1.06,0.72,0.66] },
-  { z:-2.1, y:0.020,  size:0.48, n:22, a:0.94, speed:-0.10, sway:0.17, waveAmp:0.038, waveFreq:4.0, dark:[0.74,0.56,0.56], warm:[1.18,0.92,0.88] },
-  { z:-0.6, y:-0.018, size:0.39, n:24, a:0.96, speed: 0.14, sway:0.25, waveAmp:0.030, waveFreq:5.0, dark:[0.84,0.74,0.74], warm:[1.26,1.06,1.02] },
-  { z: 1.5, y:-0.066, size:0.32, n:22, a:0.88, speed:-0.18, sway:0.34, waveAmp:0.022, waveFreq:4.0, dark:[0.92,0.84,0.84], warm:[1.32,1.16,1.12] },
-  { z: 2.6, y:-0.102, size:0.33, n:18, a:0.85, speed: 0.22, sway:0.42, waveAmp:0.018, waveFreq:5.0, dark:[0.96,0.91,0.91], warm:[1.38,1.25,1.20] },
+  { z:-3.8, y:0.060,  size:0.56, n:18, a:0.86, speed: 0.06, sway:0.09, waveAmp:0.044, waveFreq:3.0, dark:[0.60,0.36,0.36], warm:[1.05,0.74,0.68] },
+  { z:-2.1, y:0.018,  size:0.46, n:22, a:0.94, speed:-0.10, sway:0.17, waveAmp:0.038, waveFreq:4.0, dark:[0.76,0.58,0.58], warm:[1.16,0.92,0.88] },
+  { z:-0.6, y:-0.022, size:0.37, n:24, a:0.96, speed: 0.14, sway:0.25, waveAmp:0.030, waveFreq:5.0, dark:[0.86,0.76,0.76], warm:[1.24,1.06,1.02] },
+  { z: 1.5, y:-0.092, size:0.28, n:20, a:0.82, speed:-0.18, sway:0.34, waveAmp:0.020, waveFreq:4.0, dark:[0.93,0.86,0.86], warm:[1.30,1.16,1.12] },
+  { z: 2.6, y:-0.128, size:0.28, n:16, a:0.78, speed: 0.22, sway:0.42, waveAmp:0.016, waveFreq:5.0, dark:[0.97,0.93,0.93], warm:[1.36,1.24,1.20] },
 ];
 
 const cloudRand = seeded(4242);
@@ -439,16 +402,16 @@ CLOUD_LAYERS.forEach((L, li) => {
     const matA = new THREE.MeshBasicMaterial({ map: puffs[(i + li) % puffs.length], transparent: true, depthWrite: false });
     const matB = new THREE.MeshBasicMaterial({ map: puffs[(i + li + 2) % puffs.length], transparent: true, depthWrite: false });
     const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matA);
-    const backLobe = new THREE.Mesh(new THREE.PlaneGeometry(0.90, 0.86), matB);
-    backLobe.position.set(0.14, -0.06, -0.20);
+    const backLobe = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.85), matB);
+    backLobe.position.set(0.15, -0.05, -0.18);
     cluster.add(backLobe, front);
     cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
     scene.add(cluster);
     return {
       cluster, matA, matB,
       u: (i + cloudRand()*0.38) / L.n,
-      dy: (cloudRand()-0.5)*0.038,
-      k: 0.84 + cloudRand()*0.66,
+      dy: (cloudRand()-0.5)*0.036,
+      k: 0.84 + cloudRand()*0.64,
       ph: cloudRand()*6.28,
       flip: cloudRand() < 0.5 ? -1 : 1
     };
@@ -466,21 +429,25 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const edge = smooth(clamp01(Math.min(u, 1-u) / 0.10));
       const xPos = -span + u*span*2 - s*L.sway;
 
-      const centerDip = L.z > 0 ? Math.exp(-Math.pow(xPos / 1.45, 2)) * 0.042 : 0;
+      // Buka ruang di tengah bawah (xPos dekat 0) pada lapisan kabut depan agar ujung tangan bawah & darah jatuh bebas terlihat
+      const centerMask = Math.exp(-Math.pow(xPos / 1.55, 2));
+      const centerDip = L.z > 0 ? centerMask * 0.075 : 0;
+
       const spatialWave = Math.sin(u * Math.PI * 2 * L.waveFreq + li * 1.4) * L.waveAmp
                         + Math.sin(u * Math.PI * 2 * (L.waveFreq * 2.1) - t * 0.7 + c.ph) * (L.waveAmp * 0.42);
-      const bob = Math.sin(t * 1.15 + c.ph + u * 8.0) * 0.015;
+      const bob = Math.sin(t * 1.15 + c.ph + u * 8.0) * 0.014;
 
       const crestBoost = 1.0 + Math.max(0, spatialWave / Math.max(0.001, L.waveAmp)) * 0.16;
       const size = L.size * L.halfH * 2 * c.k * crestBoost * (1 + 0.05*Math.sin(t*0.75 + c.ph));
       const rise = (L.y + c.dy + spatialWave + bob - centerDip + sink*0.07) * L.halfH * 2;
 
       c.cluster.position.set(xPos, -L.halfH + rise, L.z);
-      c.cluster.scale.set(size*1.52*c.flip, size*1.12, 1);
+      c.cluster.scale.set(size*1.50*c.flip, size*1.12, 1);
       c.cluster.rotation.z = Math.cos(u * Math.PI * 2 * L.waveFreq + li) * 0.07 + 0.04*Math.sin(t*0.4 + c.ph);
       c.cluster.rotation.y = -s * 0.15;
 
-      const centerFade = L.z > 0 ? (1 - Math.exp(-Math.pow(xPos / 1.25, 2)) * 0.35) : 1;
+      // Kabut depan di tengah bawah dibuat transparan agar tidak menutupi ujung pergelangan & tetesan darah jatuh
+      const centerFade = L.z > 0 ? (1 - centerMask * 0.88) : 1;
       const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis * centerFade;
       c.matA.opacity = op;
       c.matB.opacity = op * 0.86;
@@ -489,7 +456,7 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
       const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
       c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
-      c.matB.color.setRGB(rCol*0.58, gCol*0.58, bCol*0.62, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.62, gCol*0.62, bCol*0.66, THREE.SRGBColorSpace);
     });
   });
 }
@@ -582,7 +549,7 @@ const grain = new ShaderPass({
 });
 composer.addPass(grain);
 
-/* ============ GROUP UTAMA & PANTULAN PADA TEKS, CINCIN & KULIT BASAH ============ */
+/* ============ GROUP UTAMA & PANTULAN PADA LOGAM/CINCIN/KULIT (TERPISAH DARI DARAH) ============ */
 const rig = new THREE.Group();
 rig.position.y = PIVOT_Y;
 scene.add(rig);
@@ -593,29 +560,31 @@ const fx = { uBody:{value:1}, uRim:{value:1}, uSun:{value:0} };
 let model = null;
 const styled = [];
 
-function patchMaterial(m, rim){
+function patchMaterial(m, rim, specPower){
   const strength = { value: rim };
+  const specK = { value: specPower };
   m.onBeforeCompile = shader => {
     shader.uniforms.uBody = fx.uBody;
     shader.uniforms.uRim = fx.uRim;
     shader.uniforms.uSun = fx.uSun;
     shader.uniforms.uRimK = strength;
-    shader.fragmentShader = 'uniform float uBody;\nuniform float uRim;\nuniform float uSun;\nuniform float uRimK;\n' + shader.fragmentShader.replace(
+    shader.uniforms.uSpecK = specK;
+    shader.fragmentShader = 'uniform float uBody;\nuniform float uRim;\nuniform float uSun;\nuniform float uRimK;\nuniform float uSpecK;\n' + shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `vec3 nView = normalize(normal);
        float fres = pow(1.0 - saturate(abs(dot(nView, normalize(vViewPosition)))), 3.2);
        vec3 sunDir = normalize(vec3(0.75, 0.68, 0.42));
        float sunSide = saturate(dot(nView, sunDir));
-       // Pantulan kilau matahari langsung pada permukaan logam, cincin, dan bagian melengkung
-       float specGlint = pow(saturate(dot(reflect(-sunDir, nView), normalize(vViewPosition))), 24.0);
+       // Pantulan kilau cahaya pada logam BERLIN, cincin, dan kontur tangan (bukan darah)
+       float specGlint = pow(saturate(dot(reflect(-sunDir, nView), normalize(vViewPosition))), 26.0);
        vec3 rimCol = mix(vec3(0.88, 0.03, 0.02), vec3(1.0, 0.82, 0.66), uSun * sunSide);
        outgoingLight = outgoingLight * uBody
                      + rimCol * fres * uRim * uRimK * (1.0 + uSun * 0.85)
-                     + vec3(1.0, 0.90, 0.78) * specGlint * (0.28 + uSun * 0.52) * uBody;
+                     + vec3(1.0, 0.92, 0.82) * specGlint * uSpecK * (0.28 + uSun * 0.52) * uBody;
        #include <opaque_fragment>`
     );
   };
-  m.customProgramCacheKey = () => 'berlin-rim-sun-reflect';
+  m.customProgramCacheKey = () => 'berlin-rim-sun-reflect-' + specPower;
   m.needsUpdate = true;
 }
 
@@ -626,15 +595,14 @@ function setupMaterials(root){
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
     if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-    // Tingkatkan pantulan lingkungan pada logam & cincin tanpa merusak tekstur kulit
     const isMetallic = (m.metalness ?? 0) > 0.35;
-    const env = isMetallic ? 1.85 : 1.38;
+    const env = isMetallic ? 1.95 : 1.35;
     m.envMap = envTex;
     m.envMapIntensity = env;
     if (isMetallic) {
-      m.roughness = Math.min(m.roughness ?? 0.25, 0.22);
+      m.roughness = Math.min(m.roughness ?? 0.25, 0.20);
     }
-    patchMaterial(m, isMetallic ? 0.52 : 0.38);
+    patchMaterial(m, isMetallic ? 0.54 : 0.36, isMetallic ? 1.15 : 0.35);
     styled.push({ m, kind: isMetallic ? 'metal' : 'asli', env });
   });
 }
@@ -687,12 +655,13 @@ function fitModel(){
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D BASAH + EFEK TETESAN JATUH DI BAGIAN BAWAH ============ */
+/* ============ DARAH 3D PEKAT + EFEK TETESAN JATUH DI UJUNG BAWAH (BEBAS PANTULAN MERAH) ============ */
 const COLOR_KEY = 'berlin-blood-color';
 const bloodColor = new THREE.Color('#9a0b08');
+// Menggunakan bloodEnvTex (tanpa panel pantulan merah) agar warna darah tetap pekat & asli, tidak memantulkan merah muda/terang
 const bloodProps = () => ({
-  color: bloodColor, envMap: envTex, envMapIntensity: 1.65,
-  roughness: 0.02, metalness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.42
+  color: bloodColor, envMap: bloodEnvTex, envMapIntensity: 0.85,
+  roughness: 0.04, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.03, ior: 1.42
 });
 const bloodMat = new THREE.MeshPhysicalMaterial(bloodProps());
 const wetSheenMat = new THREE.MeshPhysicalMaterial(bloodProps());
@@ -870,6 +839,8 @@ function makeStream(pts, r0, phase, start, dur){
   const mesh = new THREE.Mesh(geo, bloodMat);
   const head = new THREE.Mesh(ballGeo, bloodMat);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 22;
+  head.renderOrder = 22;
   return { curve, mesh, head, seg, radial, radiusAt, start, dur, p: 0 };
 }
 
@@ -916,9 +887,9 @@ function buildFlow(srcLocal, tipLocal){
   const group = new THREE.Group();
   rig.add(group);
   const streams = [
-    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.50, 4.4),
-    makeStream(branch(0.24, -0.045, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.76, 2, 3.5, 4.0),
-    makeStream(branch(0.45,  0.038, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.66, 4, 4.6, 3.5),
+    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.50, 4.1),
+    makeStream(branch(0.24, -0.045, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.76, 2, 3.4, 3.8),
+    makeStream(branch(0.45,  0.038, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.66, 4, 4.4, 3.3),
   ].filter(Boolean);
 
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
@@ -931,11 +902,16 @@ function buildFlow(srcLocal, tipLocal){
   const src = source.clone().applyMatrix4(toLocal);
   const end = tip.p.clone().addScaledVector(tip.n, r0*0.65).applyMatrix4(toLocal);
 
-  // Titik-titik ujung bawah (pergelangan / gelang hitam) tempat tetesan darah menggantung & jatuh ke bawah layar
   const bottomEnds = streams.map(s => s.curve.getPointAt(1).clone());
   if (!bottomEnds.length) bottomEnds.push(new THREE.Vector3(wristX, yEnd, tip.p.z).applyMatrix4(toLocal));
 
-  const add = (geo, mat = bloodMat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; group.add(m); return m; };
+  const add = (geo, mat = bloodMat, order = 24) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.visible = false;
+    m.renderOrder = order;
+    group.add(m);
+    return m;
+  };
   const bud = add(ballGeo), splash = add(ballGeo), splashCore = add(ballGeo, wetSheenMat);
   bud.position.copy(src);
   splash.position.copy(end);
@@ -943,19 +919,18 @@ function buildFlow(srcLocal, tipLocal){
   splashCore.position.copy(end);
   splashCore.quaternion.setFromUnitVectors(FWD, tip.n);
 
-  // Bulir-bulir darah menggantung di tepi bawah gelang sebelum jatuh
   const bottomBuds = bottomEnds.map(pt => {
-    const m = add(ballGeo, wetSheenMat);
+    const m = add(ballGeo, wetSheenMat, 25);
     m.position.copy(pt);
     return m;
   });
 
   flow = {
     group, streams, src, end, bottomEnds, bottomBuds, r0, bud, splash, splashCore, box: full,
-    timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.4, bottomPeriod: 0.9, queue: 0, hit: 0,
+    timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.3, bottomPeriod: 0.75, queue: 0, hit: 0,
     falls: Array.from({ length: 16 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
     beads: Array.from({ length: 30 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })),
-    bottomDrops: Array.from({ length: 18 }, () => ({ m: add(dropGeo), origin: new THREE.Vector3(), u: 0, dur: 0.65, k: 1, vx: 0 }))
+    bottomDrops: Array.from({ length: 20 }, () => ({ m: add(dropGeo, bloodMat, 25), origin: new THREE.Vector3(), u: 0, dur: 0.65, k: 1, vx: 0 }))
   };
 
   rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
@@ -963,7 +938,7 @@ function buildFlow(srcLocal, tipLocal){
 
 function resetFlow(){
   if (!flow) return;
-  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.4, bottomPeriod: 0.9, queue: 0, hit: 0 });
+  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.3, bottomPeriod: 0.75, queue: 0, hit: 0 });
   [...flow.falls, ...flow.beads, ...flow.bottomDrops].forEach(d => d.m.visible = false);
   flow.bottomBuds.forEach(b => b.visible = false);
 }
@@ -984,11 +959,11 @@ function spawnBottomDrop(){
   if (!d || !flow.bottomEnds.length) return;
   const idx = Math.floor(Math.random() * flow.bottomEnds.length);
   d.origin.copy(flow.bottomEnds[idx]);
-  d.origin.x += rand(-flow.r0 * 0.6, flow.r0 * 0.6);
+  d.origin.x += rand(-flow.r0 * 0.65, flow.r0 * 0.65);
   d.u = 0;
   d.dur = rand(0.55, 0.85);
-  d.k = rand(0.95, 1.45);
-  d.vx = rand(-0.015, 0.015);
+  d.k = rand(1.15, 1.65);
+  d.vx = rand(-0.014, 0.014);
   d.m.visible = true;
   d.m.position.copy(d.origin);
 }
@@ -1058,34 +1033,34 @@ function updateBlood(dt, dripping, t){
     d.m.scale.set(r*1.2, r*2.5, r*0.70);
   });
 
-  // Tetesan darah jatuh dari bagian paling bawah (pergelangan/gelang hitam) menuju dasar layar
-  const bottomActive = dripping && t >= 4.2;
+  // Tetesan darah jatuh dari ujung bawah pergelangan/gelang menuju dasar frame
+  const bottomActive = dripping && t >= 3.6;
   if (bottomActive){
     flow.bottomTimer -= dt;
     if (flow.bottomTimer <= 0){
       spawnBottomDrop();
-      flow.bottomPeriod = flow.bottomTimer = rand(0.32, 0.72);
+      flow.bottomPeriod = flow.bottomTimer = rand(0.28, 0.62);
     }
   }
   const bGrow = 1 - clamp01(flow.bottomTimer / Math.max(0.01, flow.bottomPeriod));
   bottomBuds.forEach((b, idx) => {
-    const streamReady = flow.streams[idx] ? flow.streams[idx].p > 0.78 : t >= 4.5;
+    const streamReady = flow.streams[idx] ? flow.streams[idx].p > 0.65 : t >= 4.0;
     b.visible = dripping && streamReady;
     if (!b.visible) return;
     const pulseGrow = idx === 0 ? bGrow : (0.5 + 0.5 * Math.sin(t * 3.2 + idx * 1.8));
-    b.scale.set(r0*(0.85 + pulseGrow*0.85), r0*(0.9 + pulseGrow*1.9), r0*(0.85 + pulseGrow*0.85));
+    b.scale.set(r0*(0.95 + pulseGrow*0.95), r0*(1.05 + pulseGrow*2.1), r0*(0.95 + pulseGrow*0.95));
     b.position.copy(flow.bottomEnds[idx]);
-    b.position.y -= r0 * pulseGrow * 1.05;
+    b.position.y -= r0 * pulseGrow * 1.1;
   });
 
   flow.bottomDrops.forEach(d => {
     if (!d.m.visible) return;
     d.u += dt / d.dur;
     if (d.u >= 1){ d.m.visible = false; return; }
-    const fallDist = 1.45 * (d.u * d.u);
-    d.m.position.set(d.origin.x + d.vx * d.u, d.origin.y - fallDist, d.origin.z + 0.02);
-    const r = r0 * 1.18 * d.k;
-    d.m.scale.set(r * (1 - d.u*0.28), r * (1.35 + d.u*1.85), r * (1 - d.u*0.28));
+    const fallDist = 1.65 * (d.u * d.u);
+    d.m.position.set(d.origin.x + d.vx * d.u, d.origin.y - fallDist, d.origin.z + 0.04);
+    const r = r0 * 1.28 * d.k;
+    d.m.scale.set(r * (1 - d.u*0.25), r * (1.45 + d.u*1.95), r * (1 - d.u*0.25));
   });
 }
 
@@ -1292,10 +1267,11 @@ function update(dt){
     if (m.envMapRotation) m.envMapRotation.set(0, s * 0.38, 0);
   });
 
-  for (const [mat, k, env] of [[bloodMat, 1, 1.55], [wetSheenMat, 1.15, 1.85]]){
+  // Darah tetap merah pekat dengan kilau putih halus tanpa pantulan merah muda/terang
+  for (const [mat, k, env] of [[bloodMat, 1, 0.78], [wetSheenMat, 1.06, 0.92]]){
     mat.color.copy(bloodColor).multiplyScalar(k*body);
-    mat.emissive.copy(bloodColor).multiplyScalar((0.08 + warm*0.04)*body);
-    mat.envMapIntensity = env * (1 + sunGlint * 0.45) * body;
+    mat.emissive.copy(bloodColor).multiplyScalar(0.04*body);
+    mat.envMapIntensity = env * body;
     mat.clearcoat = Math.max(0.001, body);
   }
 
