@@ -158,7 +158,7 @@ const CONFIG = {
   wings: false,
   snake: true,
   chainY: 0.205,   // tinggi lilitan rantai (0 = dasar model)
-  sigil: true,
+  sigil: false,
   closeup: true,
   rings: [[0.452, 0.555], [0.560, 0.515]],   // posisi cincin yang disorot [kiri-kanan, bawah-atas]
 };
@@ -1177,56 +1177,112 @@ function wristInfo(box){
 }
 
 /* ---- ular hitam berperut merah gelap, merayap melilit nama dari B ke N ---- */
+// tekstur sisik: peta warna + peta tonjolan (bump) digambar bersamaan
 function snakeSkin(){
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
-  const g = c.getContext('2d');
-  // x = keliling badan (tengah = punggung, tepi = perut), y = panjang badan (diulang)
-  g.fillStyle = '#0b0b0e'; g.fillRect(0, 0, 256, 64);
-  for (let row = 0; row < 5; row++)
-    for (let col = -1; col <= 16; col++){
-      const x = col*16 + (row % 2)*8, y = row*16;
-      const belly = Math.abs(x - 128) > 82;
-      g.fillStyle = belly ? '#5c060c' : '#1d1d24';
-      g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 9); g.lineTo(x - 7, y); g.fill();
+  const W = 512, H = 256;
+  const make = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
+  const [colorC, g] = make(), [bumpC, b] = make(), rnd = seeded(515);
+  g.fillStyle = '#050507'; g.fillRect(0, 0, W, H);
+  b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+  // x = keliling badan (tengah = punggung, tepi = perut), y = panjang badan (berulang mulus)
+  const COLS = 24, ROWS = 16, sw = W/COLS, sh = H/ROWS;
+  const scale = (ctx, x, y, fill) => {
+    ctx.fillStyle = fill; ctx.beginPath();
+    ctx.moveTo(x, y - sh*0.95);
+    ctx.quadraticCurveTo(x + sw*0.66, y - sh*0.35, x, y + sh*0.95);
+    ctx.quadraticCurveTo(x - sw*0.66, y - sh*0.35, x, y - sh*0.95);
+    ctx.fill();
+  };
+  for (let row = -1; row <= ROWS + 1; row++)
+    for (let col = 0; col <= COLS; col++){
+      const x = col*sw + (((row % 2) + 2) % 2)*sw/2, y = row*sh;
+      const side = Math.abs(x - W/2)/(W/2);              // 0 punggung, 1 perut
+      if (side > 0.68) continue;
+      const diamond = Math.abs(((((row % 8) + 8) % 8) - 4))*0.05;
+      const red = side > 0.40 && side < 0.40 + 0.18 - diamond*0.5;
+      const k = rnd()*10;
+      const grad = g.createLinearGradient(x, y - sh, x, y + sh);
+      grad.addColorStop(0, red ? '#2a0204' : '#08080b');
+      grad.addColorStop(0.7, red ? `rgb(${120 + k*3},10,16)` : `rgb(${30 + k},${30 + k},${38 + k})`);
+      grad.addColorStop(1, red ? '#d02a2e' : '#6a6a7a');
+      scale(g, x, y, grad);
+      const dome = b.createRadialGradient(x, y, 1, x, y, sh);
+      dome.addColorStop(0, '#fff'); dome.addColorStop(1, '#333');
+      scale(b, x, y, dome);
     }
-  g.fillStyle = '#7a0a10'; g.fillRect(52, 0, 4, 64); g.fillRect(200, 0, 4, 64);   // garis merah di sisi
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
+  // perut: lempeng melintang merah gelap di kedua tepi (menyambung di bawah badan)
+  const bw = W*0.16;
+  for (let row = 0; row < ROWS; row++)
+    for (const x of [0, W - bw]){
+      const y = row*sh;
+      for (const [ctx, stops] of [[g, ['#22010a', '#76080f', '#b51c22']], [b, ['#222', '#bbb', '#fff']]]){
+        const grad = ctx.createLinearGradient(0, y, 0, y + sh);
+        stops.forEach((c, i) => grad.addColorStop(i/2, c));
+        ctx.fillStyle = grad; ctx.fillRect(x, y + 1, bw, sh - 2);
+      }
+    }
+  const tex = c => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+  const map = tex(colorC); map.colorSpace = THREE.SRGBColorSpace;
+  return { map, bump: tex(bumpC) };
 }
-const skinTex = snakeSkin();
-const snakeMat = new THREE.MeshPhysicalMaterial({ map: skinTex, bumpMap: skinTex, bumpScale: 2.2,
-  roughness: 0.30, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.12, envMap: bloodEnvTex, envMapIntensity: 1.1 });
-const snakeEye = new THREE.MeshBasicMaterial({ color: '#ff1408' });
+const skin = snakeSkin();
+const snakeMat = new THREE.MeshPhysicalMaterial({ map: skin.map, bumpMap: skin.bump, bumpScale: 3.5,
+  roughness: 0.34, metalness: 0.20, clearcoat: 1.0, clearcoatRoughness: 0.10, envMap: bloodEnvTex, envMapIntensity: 1.3 });
+const snakeEye = new THREE.MeshBasicMaterial({ color: '#ff0000' });
+const snakePupil = new THREE.MeshBasicMaterial({ color: '#100000' });
 const snakeTongueMat = new THREE.MeshBasicMaterial({ color: '#c3101c' });
+const eyeGlowMat = new THREE.SpriteMaterial({ color: '#ff0a00', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+
+// interpolasi halus (posisi dan laju menyambung) antar titik waktu [detik, jarak, laju]
+function glide(keys, t){
+  if (t <= keys[0][0]) return keys[0][1];
+  const last = keys[keys.length - 1];
+  if (t >= last[0]) return last[1] + (t - last[0])*last[2];
+  let i = 0;
+  while (t > keys[i+1][0]) i++;
+  const [t0, d0, v0] = keys[i], [t1, d1, v1] = keys[i+1], h = t1 - t0, u = (t - t0)/h, u2 = u*u, u3 = u2*u;
+  return d0*(2*u3 - 3*u2 + 1) + v0*h*(u3 - 2*u2 + u) + d1*(-2*u3 + 3*u2) + v1*h*(u3 - u2);
+}
 
 function buildSnake(){
   const b = letters;
   const cy = (b.min.y + b.max.y)/2 - PIVOT_Y, cz = (b.min.z + b.max.z)/2;
-  const ry = (b.max.y - b.min.y)/2 + 0.08, rz = (b.max.z - b.min.z)/2 + 0.12;
+  const ry = (b.max.y - b.min.y)/2 + 0.09, rz = (b.max.z - b.min.z)/2 + 0.13;
   const x0 = b.min.x - 0.10, x1 = b.max.x + 0.10;
-  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.6);
+  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.85);
   // lintasan tertutup: maju sambil melilit dari B ke N, lalu pulang lewat belakang huruf
   const pts = [];
-  for (let i = 0; i <= 80; i++){
-    const u = i/80, a = Math.PI + u*Math.PI*4;
+  for (let i = 0; i <= 64; i++){
+    const u = i/64, a = Math.PI + u*Math.PI*4;
     pts.push(new THREE.Vector3(lerp(x0, x1, u), cy + sq(Math.sin(a))*ry, cz + sq(Math.cos(a))*rz));
   }
-  for (let i = 1; i < 14; i++)
-    pts.push(new THREE.Vector3(lerp(x1, x0, i/14), cy + Math.sin(i/14*Math.PI)*ry*0.4, cz - rz - 0.12));
-  const curve = new THREE.CatmullRomCurve3(pts, true);
-  curve.arcLengthDivisions = 1000;
-  const total = curve.getLength();
-  const front = total - (x1 - x0);           // kira-kira panjang bagian depan (B -> N)
-  const bodyLen = front*0.55, R = 0.085;
+  pts.push(new THREE.Vector3(x1 + 0.30, cy + ry*0.5, cz - rz - 0.05));
+  for (let i = 1; i < 6; i++)
+    pts.push(new THREE.Vector3(lerp(x1, x0, i/6), cy + Math.sin(i/6*Math.PI)*ry*0.6, cz - rz - 0.18));
+  pts.push(new THREE.Vector3(x0 - 0.30, cy + ry*0.5, cz - rz - 0.05));
+  const loop = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+  loop.arcLengthDivisions = 1200;
+  // lintasan jatuh: dari atas layar turun ke belakang huruf B
+  const top = cy + 3.5;
+  const drop = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(x0 - 0.20, top, cz - rz), new THREE.Vector3(x0 - 0.55, cy + 2.3, cz - rz + 0.10),
+    new THREE.Vector3(x0 + 0.05, cy + 1.2, cz - rz - 0.05), new THREE.Vector3(x0 - 0.25, cy + 0.45, cz - rz), pts[0].clone()
+  ], false, 'centripetal');
+  drop.arcLengthDivisions = 400;
+  const total = loop.getLength(), dropLen = drop.getLength();
+  const front = total*0.64;                   // kira-kira panjang bagian depan (B -> N)
+  const bodyLen = front*0.55, R = 0.095;
+  // jatuh makin cepat, lalu kepala mengikuti sorotan kamera B -> N
+  const v = front/7;
+  const KEYS = [[1.3, 0, 0], [3.7, dropLen + front*0.08, v*1.5], [10.8, dropLen + front, v*0.8]];
 
-  const RINGS = 150, SIDES = 12, count = (RINGS + 1)*(SIDES + 1);
+  const RINGS = 220, SIDES = 16, count = (RINGS + 1)*(SIDES + 1);
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(count*3), nor = new Float32Array(count*3), uv = new Float32Array(count*2), idx = [];
   for (let i = 0; i <= RINGS; i++)
     for (let j = 0; j <= SIDES; j++){
       const k = i*(SIDES + 1) + j;
-      uv[k*2] = j/SIDES; uv[k*2 + 1] = i/RINGS*bodyLen*5;
+      uv[k*2] = j/SIDES; uv[k*2 + 1] = i/RINGS*bodyLen/0.27;
       if (i < RINGS && j < SIDES) idx.push(k, k + SIDES + 1, k + 1, k + 1, k + SIDES + 1, k + SIDES + 2);
     }
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -1236,16 +1292,21 @@ function buildSnake(){
   const body = new THREE.Mesh(geo, snakeMat);
   body.frustumCulled = false;
 
-  // kepala: rahang, mata merah, lidah bercabang (arah depan = +z)
+  // kepala: moncong, mata merah menyala, lidah bercabang (arah depan = +z)
   const head = new THREE.Group();
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), snakeMat);
-  skull.scale.set(0.125, 0.082, 0.20); skull.position.z = 0.12;
-  head.add(skull);
-  const eyeGeo = new THREE.SphereGeometry(0.024, 10, 8);
+  const ball = new THREE.SphereGeometry(1, 28, 20);
+  const part = (mat, sx, sy, sz, x, y, z) => {
+    const m = new THREE.Mesh(ball, mat);
+    m.scale.set(sx, sy, sz); m.position.set(x, y, z); head.add(m);
+    return m;
+  };
+  part(snakeMat, 0.132, 0.085, 0.175, 0, 0, 0.09);         // tengkorak
+  part(snakeMat, 0.078, 0.052, 0.120, 0, -0.008, 0.215);   // moncong
   for (const side of [-1, 1]){
-    const eye = new THREE.Mesh(eyeGeo, snakeEye);
-    eye.position.set(side*0.088, 0.040, 0.19);
-    head.add(eye);
+    part(snakeEye,   0.040, 0.040, 0.040, side*0.093, 0.045, 0.165);
+    part(snakePupil, 0.008, 0.030, 0.012, side*0.129, 0.049, 0.176);
+    const glow = new THREE.Sprite(eyeGlowMat);
+    glow.position.set(side*0.108, 0.055, 0.180); glow.scale.setScalar(0.17); head.add(glow);
   }
   const tongue = new THREE.Group();
   const stem = new THREE.CylinderGeometry(0.008, 0.010, 0.14, 6); stem.rotateX(Math.PI/2); stem.translate(0, 0, 0.07);
@@ -1256,28 +1317,39 @@ function buildSnake(){
     m.position.z = 0.13; m.rotation.y = side*0.45;
     tongue.add(m);
   }
-  tongue.position.set(0, -0.015, 0.29);
+  tongue.position.set(0, -0.02, 0.32);
   head.add(tongue);
 
   const P = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), m4 = new THREE.Matrix4();
-  // bingkai di jarak d: punggung selalu menghadap keluar dari nama
+  // bingkai di jarak d: punggung menghadap keluar dari nama
   const frame = d => {
-    const u = (((d/total) % 1) + 1) % 1;
-    curve.getPointAt(u, P); curve.getTangentAt(u, T);
-    N.set(0, P.y - cy, P.z - cz);
-    N.addScaledVector(T, -N.dot(T)).normalize();
+    if (d < 0){   // badan yang belum masuk layar menjulur lurus ke atas
+      drop.getPointAt(0, P); P.y -= d; T.set(0, -1, 0); N.set(0, 0, -1);
+    } else {
+      if (d < dropLen){ drop.getPointAt(d/dropLen, P); drop.getTangentAt(d/dropLen, T); }
+      else {
+        const u = (((d - dropLen)/total) % 1 + 1) % 1;
+        loop.getPointAt(u, P); loop.getTangentAt(u, T);
+      }
+      const settle = smooth(range(d, dropLen*0.55, dropLen));
+      N.set(0, (P.y - cy)*settle, (P.z - cz)*settle - (1 - settle));
+      N.addScaledVector(T, -N.dot(T)).normalize();
+    }
     B.crossVectors(N, T).normalize();
   };
-  const atB = front*0.09, speed = front*0.86/5.8;   // kepala mengikuti sorotan kamera B -> N
+  // gerak meliuk yang merambat dari leher ke ekor
+  const slither = (f, t, falling) => Math.sin((1 - f)*bodyLen*4.6 - t*4.2)
+    * (0.045 + 0.13*falling) * smooth(clamp01((1 - f)/0.18));
+
   const update = t => {
-    const dist = t < 5 ? atB*smooth(range(t, 2.6, 5.0)) : atB + (t - 5)*speed;
-    body.visible = head.visible = CONFIG.snake && t > 2.7;
+    const dist = glide(KEYS, t), falling = 1 - smooth(range(t, 2.6, 4.6));
+    body.visible = head.visible = CONFIG.snake && t > 1.3;
     for (let i = 0; i <= RINGS; i++){
       const f = i/RINGS;                              // 0 = ekor, 1 = leher
-      const d = dist - bodyLen*(1 - f);
-      frame(Math.max(0, d));
-      const taper = Math.pow(smooth(clamp01(f/0.45)), 0.8);
-      const r = d < 0 ? 0 : R*(0.10 + 0.90*taper)*(1 - 0.16*smooth(range(f, 0.90, 1)));
+      frame(dist - bodyLen*(1 - f));
+      P.addScaledVector(B, slither(f, t, falling));
+      const taper = Math.pow(smooth(clamp01(f/0.5)), 0.8);
+      const r = R*(0.08 + 0.92*taper)*(1 - 0.20*smooth(range(f, 0.90, 1)) + 0.06*smooth(range(f, 0.97, 1)));
       for (let j = 0; j <= SIDES; j++){
         const a = (j/SIDES - 0.5)*Math.PI*2, c = Math.cos(a), sn = Math.sin(a), k = (i*(SIDES + 1) + j)*3;
         const nx = N.x*c + B.x*sn, ny = N.y*c + B.y*sn, nz = N.z*c + B.z*sn;
@@ -1288,7 +1360,8 @@ function buildSnake(){
     geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = true;
     frame(dist);
     head.position.copy(P);
-    head.quaternion.setFromRotationMatrix(m4.makeBasis(B.crossVectors(N, T).normalize(), N, T));
+    head.quaternion.setFromRotationMatrix(m4.makeBasis(B, N, T));
+    head.rotateY(Math.sin(t*1.7)*0.16);   // kepala menoleh pelan
     const flick = Math.max(0, Math.sin(t*3.4));
     tongue.visible = flick > 0.35;
     tongue.scale.z = 0.4 + flick*0.8;
@@ -1490,6 +1563,7 @@ function buildHalo(box){
   }
   buildSparks(w, cx, cy, box.min.z - 0.35);
   snake = buildSnake();
+  if (!eyeGlowMat.map) eyeGlowMat.map = softTex();
   snake.body.userData.chain = snake.head.userData.chain = true;
   haloRig.add(snake.body, snake.head);
   wings = [1, -1].map(side => {
@@ -1519,8 +1593,9 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   if (snake){
     snake.update(t);
     snakeMat.color.setScalar(body);
-    snakeMat.envMapIntensity = 1.1*lit;
-    snakeEye.color.set('#ff1408').multiplyScalar(body);
+    snakeMat.envMapIntensity = 1.3*lit;
+    eyeGlowMat.opacity = 0.75*lit;
+    snakeEye.color.set('#ff0000').multiplyScalar(body);
     snakeTongueMat.color.set('#c3101c').multiplyScalar(body);
   }
   chainPaths.forEach(c => c.move?.(t, clock));
