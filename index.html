@@ -107,6 +107,25 @@
 <audio id="audio" src="./music.mp3" loop preload="auto"></audio>
 <input type="file" id="musicFile" accept="audio/*">
 
+<pre id="errbox" style="display:none;position:fixed;left:8px;right:8px;top:8px;z-index:99;max-height:45vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font:11px/1.4 ui-monospace,monospace;color:#fff;background:rgba(90,0,0,.94);border:1px solid #f55;border-radius:8px;padding:10px"></pre>
+<script>
+(function(){
+  var seen = {};
+  window.showError = function(label, detail){
+    var text = label + ': ' + String(detail).slice(0, 700);
+    if (seen[text]) return; seen[text] = 1;
+    var box = document.getElementById('errbox');
+    box.style.display = 'block'; box.textContent += text + '\n\n';
+  };
+  addEventListener('error', function(e){ if (e.message) showError('ERROR', e.message + ' (baris ' + e.lineno + ')'); });
+  addEventListener('unhandledrejection', function(e){ showError('PROMISE', e.reason && (e.reason.stack || e.reason.message) || e.reason); });
+  var log = console.error;
+  console.error = function(){          // termasuk error shader dari Three.js
+    log.apply(console, arguments);
+    showError('LOG', Array.prototype.map.call(arguments, function(a){ return a && a.message || a; }).join(' '));
+  };
+})();
+</script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -356,9 +375,9 @@ function livingFogTexture(seed){
       const alpha = Math.pow(density, 1.18);
       if (alpha <= 0.002) continue;
 
-      const topHighlight = clamp01(0.68 - ny * 0.42);
-      const volumeShade = clamp01(0.36 + topHighlight * 0.44 + detail * 0.24 + ridge * 0.14);
-      const lum = Math.round(92 + volumeShade * 163);
+      const topHighlight = clamp01(0.62 - ny * 0.85);
+      const volumeShade = clamp01(0.06 + topHighlight * 0.74 + detail * 0.24 + ridge * 0.16);
+      const lum = Math.round(58 + volumeShade * 197);
 
       const idx = (py * S + px) * 4;
       d[idx] = lum;
@@ -376,11 +395,12 @@ function livingFogTexture(seed){
 const puffs = [livingFogTexture(11), livingFogTexture(29), livingFogTexture(53), livingFogTexture(89)];
 
 const CLOUD_LAYERS = [
-  { z:-3.8, y:0.068,  size:0.78, n:22, a:0.76, speed: 0.08, sway:0.10, waveAmp:0.030, waveFreq:2.8, dark:[0.58,0.34,0.34], warm:[1.04,0.74,0.68] },
-  { z:-2.1, y:0.026,  size:0.66, n:26, a:0.84, speed:-0.13, sway:0.18, waveAmp:0.026, waveFreq:3.4, dark:[0.74,0.56,0.56], warm:[1.14,0.90,0.86] },
-  { z:-0.6, y:-0.014, size:0.54, n:28, a:0.86, speed: 0.18, sway:0.26, waveAmp:0.022, waveFreq:4.0, dark:[0.86,0.74,0.74], warm:[1.22,1.04,1.00] },
-  { z: 1.5, y:-0.095, size:0.42, n:22, a:0.64, speed:-0.24, sway:0.35, waveAmp:0.015, waveFreq:3.2, dark:[0.93,0.86,0.86], warm:[1.28,1.14,1.10] },
-  { z: 2.6, y:-0.132, size:0.38, n:18, a:0.56, speed: 0.29, sway:0.44, waveAmp:0.012, waveFreq:3.8, dark:[0.97,0.93,0.93], warm:[1.32,1.20,1.16] },
+  // tiga lapis di BELAKANG tangan (tertutup tangan secara alami), dua lapis depan hanya di sisi kiri-kanan
+  { z:-4.6, y:0.105,  size:0.72, n:20, a:0.72, speed: 0.07, sway:0.06, waveAmp:0.040, waveFreq:2.8, dark:[0.40,0.17,0.19], warm:[0.86,0.40,0.38] },
+  { z:-3.2, y:0.045,  size:0.62, n:22, a:0.84, speed:-0.13, sway:0.18, waveAmp:0.032, waveFreq:3.4, dark:[0.66,0.44,0.45], warm:[1.10,0.76,0.73] },
+  { z:-2.1, y:-0.012, size:0.50, n:24, a:0.88, speed: 0.19, sway:0.32, waveAmp:0.026, waveFreq:4.0, dark:[0.90,0.76,0.76], warm:[1.26,1.08,1.04] },
+  { z: 1.5, y:-0.095, size:0.40, n:22, a:0.70, speed:-0.26, sway:0.46, waveAmp:0.015, waveFreq:3.2, dark:[0.93,0.86,0.86], warm:[1.28,1.14,1.10] },
+  { z: 2.6, y:-0.132, size:0.36, n:18, a:0.62, speed: 0.33, sway:0.60, waveAmp:0.012, waveFreq:3.8, dark:[0.97,0.93,0.93], warm:[1.32,1.20,1.16] },
 ];
 
 const cloudRand = seeded(4242);
@@ -393,7 +413,7 @@ CLOUD_LAYERS.forEach((L, li) => {
     const matB = new THREE.MeshBasicMaterial({ map: puffs[(i + li + 2) % puffs.length], transparent: true, depthWrite: false });
     const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matA);
     const backLobe = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.88), matB);
-    backLobe.position.set(0.14, -0.03, -0.18);
+    backLobe.position.set(0.14, -0.05, -0.5);
     cluster.add(backLobe, front);
     cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
     scene.add(cluster);
@@ -440,7 +460,14 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       c.backLobe.rotation.z = -Math.cos(t * 0.38 + c.ph) * 0.16 - t * c.spin * 0.8;
       c.backLobe.position.x = 0.12 + Math.sin(t * 0.7 + c.ph) * 0.07;
 
-      const centerFade = L.z > 0 ? (1 - centerMask * 0.92) : 1;
+      // lapisan depan dilarang masuk area tangan
+      let centerFade = 1;
+      if (L.z > 0){
+        const depth = (CAM_Z - L.z) / CAM_Z;
+        const clear = (flow ? (flow.box.max.x - flow.box.min.x)*0.24 : 1.3) * depth;
+        const nearEdge = Math.abs(xPos - (flow ? flow.handX*depth : 0)) - size*1.85*0.42;
+        centerFade = smooth(range(nearEdge, clear, clear + 0.5));
+      }
       const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis * centerFade;
       c.matA.opacity = op;
       c.matB.opacity = op * 0.88;
@@ -449,7 +476,7 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
       const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
       c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
-      c.matB.color.setRGB(rCol*0.66, gCol*0.66, bCol*0.70, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.52, gCol*0.46, bCol*0.50, THREE.SRGBColorSpace);
     });
   });
 }
@@ -869,7 +896,7 @@ function buildFlow(srcLocal, tipLocal){
 
   const low = surf.verts.filter(v => v.y < full.min.y + h*0.10);
   const wristX = low.length ? low.reduce((a, v) => a + v.x, 0)/low.length : tip.p.x;
-  const yEnd = full.min.y + h*0.008;
+  const yEnd = full.min.y + h*0.07;
   const goal = side => prog => lerp(tip.p.x, wristX, smooth(clamp01((prog - 0.35)/0.55))) + side*w*smooth(clamp01(prog/0.30));
   const main = walkSurface(surf, tip, goal(0), yEnd, step, h*0.15, w*0.003, 0);
   const branch = (from, side, phase) =>
@@ -878,9 +905,9 @@ function buildFlow(srcLocal, tipLocal){
   const group = new THREE.Group();
   rig.add(group);
   const streams = [
-    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.50, 4.1),
-    makeStream(branch(0.24, -0.045, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.76, 2, 3.4, 3.8),
-    makeStream(branch(0.45,  0.038, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.66, 4, 4.4, 3.3),
+    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.50, 3.6),
+    makeStream(branch(0.24, -0.045, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.76, 2, 3.2, 3.4),
+    makeStream(branch(0.45,  0.038, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.66, 4, 4.0, 3.0),
   ].filter(Boolean);
 
   const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
@@ -917,8 +944,9 @@ function buildFlow(srcLocal, tipLocal){
   });
 
   flow = {
-    group, streams, src, end, bottomEnds, bottomBuds, r0, bud, splash, splashCore, box: full,
-    timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.35, bottomPeriod: 0.85, queue: 0, hit: 0,
+    group, streams, src, end, bottomEnds, bottomBuds, load: bottomEnds.map(() => 0.5),
+    handX: (wristX - (full.min.x + full.max.x)/2), r0, bud, splash, splashCore, box: full,
+    timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
     falls: Array.from({ length: 16 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
     beads: Array.from({ length: 30 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })),
     bottomDrops: Array.from({ length: 20 }, () => ({ m: add(dropGeo, bloodMat, 25), origin: new THREE.Vector3(), u: 0, dur: 0.65, k: 1, vx: 0 }))
@@ -929,7 +957,8 @@ function buildFlow(srcLocal, tipLocal){
 
 function resetFlow(){
   if (!flow) return;
-  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, bottomTimer: 0.35, bottomPeriod: 0.85, queue: 0, hit: 0 });
+  flow.load.fill(0.5);
+  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0 });
   [...flow.falls, ...flow.beads, ...flow.bottomDrops].forEach(d => d.m.visible = false);
   flow.bottomBuds.forEach(b => b.visible = false);
 }
@@ -945,16 +974,11 @@ function spawnBead(){
   d.s = live[Math.floor(Math.random()*live.length)];
   d.u = 0; d.v = rand(0.28, 0.56); d.k = rand(1.12, 1.56); d.m.visible = true;
 }
-function spawnBottomDrop(){
+function spawnBottomDrop(idx){
   const d = flow.bottomDrops.find(d => !d.m.visible);
-  if (!d || !flow.bottomEnds.length) return;
-  const idx = Math.floor(Math.random() * flow.bottomEnds.length);
+  if (!d) return;
   d.origin.copy(flow.bottomEnds[idx]);
-  d.origin.x += rand(-flow.r0 * 0.45, flow.r0 * 0.45);
-  d.u = 0;
-  d.dur = rand(0.55, 0.85);
-  d.k = rand(0.65, 0.92);
-  d.vx = rand(-0.010, 0.010);
+  d.u = 0; d.dur = rand(0.6, 0.85); d.k = rand(0.75, 0.95); d.vx = rand(-0.008, 0.008);
   d.m.visible = true;
   d.m.position.copy(d.origin);
 }
@@ -962,7 +986,6 @@ function spawnBottomDrop(){
 function burst(n = 14){
   if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 9.4)) return;
   flow.queue = Math.min(14, flow.queue + Math.ceil(n/3));
-  spawnBottomDrop();
 }
 
 const tan = new THREE.Vector3();
@@ -1016,7 +1039,11 @@ function updateBlood(dt, dripping, t){
   flow.beads.forEach(d => {
     if (!d.m.visible) return;
     d.u += dt * d.v;
-    if (d.u >= d.s.p){ d.m.visible = false; return; }
+    if (d.u >= d.s.p){
+      d.m.visible = false;
+      if (d.s.p >= 0.999) flow.load[flow.streams.indexOf(d.s)] += 0.4;   // butiran sampai = tetesan bawah terisi
+      return;
+    }
     d.s.curve.getPointAt(d.u, d.m.position);
     d.s.curve.getTangentAt(d.u, tan);
     d.m.quaternion.setFromUnitVectors(UP, tan);
@@ -1024,23 +1051,17 @@ function updateBlood(dt, dripping, t){
     d.m.scale.set(r*1.2, r*2.5, r*0.70);
   });
 
-  const bottomActive = dripping && t >= 3.6;
-  if (bottomActive){
-    flow.bottomTimer -= dt;
-    if (flow.bottomTimer <= 0){
-      spawnBottomDrop();
-      flow.bottomPeriod = flow.bottomTimer = rand(0.32, 0.70);
-    }
-  }
-  const bGrow = 1 - clamp01(flow.bottomTimer / Math.max(0.01, flow.bottomPeriod));
+  // tetesan bawah hanya terbentuk dari aliran atas yang sudah sampai di ujungnya
   bottomBuds.forEach((b, idx) => {
-    const streamReady = flow.streams[idx] ? flow.streams[idx].p > 0.65 : t >= 4.0;
-    b.visible = dripping && streamReady;
+    const arrived = flow.streams[idx] && flow.streams[idx].p >= 0.999;
+    b.visible = dripping && arrived;
     if (!b.visible) return;
-    const pulseGrow = idx === 0 ? bGrow : (0.5 + 0.5 * Math.sin(t * 3.2 + idx * 1.8));
-    b.scale.set(r0*(0.52 + pulseGrow*0.42), r0*(0.68 + pulseGrow*1.25), r0*(0.52 + pulseGrow*0.42));
+    flow.load[idx] += dt*0.5;
+    if (flow.load[idx] >= 1){ spawnBottomDrop(idx); flow.load[idx] = 0; }
+    const full = clamp01(flow.load[idx]);
+    b.scale.set(r0*(0.55 + full*0.45), r0*(0.65 + full*1.35), r0*(0.55 + full*0.45));
     b.position.copy(flow.bottomEnds[idx]);
-    b.position.y -= r0 * pulseGrow * 0.85;
+    b.position.y -= r0 * full * 0.9;
   });
 
   flow.bottomDrops.forEach(d => {
@@ -1091,6 +1112,8 @@ const chains = [
   return { g, x, z, ph, top: 3.55 };
 });
 
+let wireAt = null;
+const wireGlints = [];
 function buildWire(box){
   wireRig.clear();
   const w = box.max.x - box.min.x;
@@ -1098,6 +1121,8 @@ function buildWire(box){
   const at = a => new THREE.Vector3(
     cx + Math.cos(a)*w*0.535*(1 + 0.02*Math.sin(a*5)),
     cy + Math.sin(a)*w*0.205*(1 + 0.07*Math.sin(a*3 + 1)), z);
+  wireAt = at;
+  wireRig.add(...wireGlints);
   [0, Math.PI].forEach(phase => {
     const pts = Array.from({ length: 360 }, (_, i) => {
       const a = i/360*Math.PI*2, p = at(a), t = a*46 + phase;
@@ -1120,6 +1145,58 @@ function buildWire(box){
   }
 }
 
+/* ---- kilau berjalan di kawat & rantai, serta bara merah melayang ---- */
+function glowTexture(cross){
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const dot = g.createRadialGradient(64, 64, 0, 64, 64, cross ? 26 : 62);
+  dot.addColorStop(0, 'rgba(255,255,255,1)'); dot.addColorStop(0.3, 'rgba(255,190,190,.65)'); dot.addColorStop(1, 'rgba(255,0,0,0)');
+  g.fillStyle = dot; g.fillRect(0, 0, 128, 128);
+  if (cross){
+    g.fillStyle = '#fff';
+    for (const [rx, ry] of [[62, 2.2], [2.2, 62]]){ g.beginPath(); g.ellipse(64, 64, rx, ry, 0, 0, Math.PI*2); g.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const glintTex = glowTexture(true);
+const makeGlint = () => new THREE.Sprite(new THREE.SpriteMaterial({
+  map: glintTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffd8d8'
+}));
+wireGlints.push(makeGlint(), makeGlint(), makeGlint());
+const chainGlints = chains.map(c => { const g = makeGlint(); c.g.add(g); return g; });
+
+const EMBERS = 80, emberRand = seeded(909);
+const emberBase = Array.from({ length: EMBERS }, () => ({
+  x: (emberRand() - 0.5)*11, y: emberRand()*7, z: -1.6 - emberRand()*2.6, v: 0.12 + emberRand()*0.3, ph: emberRand()*6.28 }));
+const emberGeo = new THREE.BufferGeometry();
+emberGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(EMBERS*3), 3));
+const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({
+  map: glowTexture(false), color: '#ff3a2a', size: 0.11, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+embers.frustumCulled = false;
+scene.add(embers);
+
+function updateShine(t, clock, lit){
+  const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
+  wireGlints.forEach((g, i) => {
+    if (wireAt){ g.position.copy(wireAt(clock*0.55 + i*Math.PI*2/3)); g.position.z += 0.05; }
+    g.scale.setScalar(0.18 + flash(i*2.1)*0.42);
+    g.material.opacity = lit * (0.35 + 0.65*flash(i*2.1));
+  });
+  chains.forEach((c, i) => {
+    const g = chainGlints[i], len = 17*0.23;
+    g.position.set(0, -((clock*1.1 + i*1.3) % len), 0.12);
+    g.visible = -g.position.y < c.g.children.length*0.23 - 0.3;
+    g.scale.setScalar(0.14 + flash(i*1.6)*0.34);
+    g.material.opacity = lit * flash(i*1.6);
+  });
+  const pos = emberGeo.attributes.position;
+  emberBase.forEach((e, i) => pos.setXYZ(i,
+    e.x + Math.sin(clock*0.6 + e.ph)*0.18, ((e.y + clock*e.v) % 7) - 3.3, e.z));
+  pos.needsUpdate = true;
+  embers.material.opacity = lit * 0.85;
+}
+
 function updateDecor(t, clock, s, film, sunGlint){
   const enter = easeOutCubic(range(t, 0.6, 2.8));
   const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
@@ -1140,6 +1217,7 @@ function updateDecor(t, clock, s, film, sunGlint){
   wireRig.visible = CONFIG.wire && body > 0.01;
   wireRig.position.copy(rig.position);
   wireRig.rotation.copy(rig.rotation);
+  updateShine(t, clock, lit);
 }
 
 /* ============ AUDIO ============ */
@@ -1333,7 +1411,39 @@ function setRenderResolution(w, h, pr = 1) {
   shared.uAspect.value = w / h;
 }
 
+function composeFrame(ctx, W, H) {
+  ctx.drawImage(renderer.domElement, 0, 0, W, H);
+  const alpha = parseFloat($('endTitle').style.opacity) || 0;
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#e9e9ef';
+  ctx.font = `${Math.round(W*0.05)}px Cinzel, "Times New Roman", serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,26,26,.9)'; ctx.shadowBlur = W*0.016;
+  ctx.fillText('BERLIN'.split('').join(String.fromCharCode(0x2003)), W/2, H/2);
+  ctx.restore();
+}
+
 async function exportVideo60FPS() {
+  if (seq.exporting || !seq.ready) return;
+  try { await runExport(); }
+  catch (err) {
+    console.warn(err);
+    $('recSub').textContent = 'Gagal membuat video: ' + (err?.message || err);
+    $('recShareBtn').style.display = 'none';
+    $('recSaveLink').removeAttribute('href');
+    $('recActions').style.display = 'flex';
+  } finally {
+    if (renderingVideo) {
+      renderingVideo = false;
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      resize();
+    }
+  }
+}
+
+async function runExport() {
   if (seq.exporting || !seq.ready) return;
   if (lastExportUrl) { URL.revokeObjectURL(lastExportUrl); lastExportUrl = null; lastExportFile = null; }
 
@@ -1353,8 +1463,10 @@ async function exportVideo60FPS() {
   const dt = 1 / fps;
 
   // Naikkan resolusi render ke 1920x1080 Full HD tajam selama proses ekspor
+  renderingVideo = true;
   setRenderResolution(W, H, 1);
-  const glCanvas = renderer.domElement;
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const outCtx = out.getContext('2d', { alpha: false });
 
   let blob = null;
   let ext = 'mp4';
@@ -1377,14 +1489,17 @@ async function exportVideo60FPS() {
         error: e => console.error('Encoder error:', e)
       });
 
-      const codecCandidates = ['avc1.640028', 'avc1.4d002a', 'avc1.420028'];
-      let chosenCodec = 'avc1.420028';
+      // 1080p60 butuh H.264 level 4.2 ke atas
+      const codecCandidates = ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640032'];
+      let chosenCodec = null;
       for (const c of codecCandidates) {
         const sup = await VideoEncoder.isConfigSupported({
           codec: c, width: W, height: H, bitrate: 18_000_000, framerate: fps
         });
         if (sup.supported) { chosenCodec = c; break; }
       }
+
+      if (!chosenCodec) { encoder.close(); throw new Error('H.264 1080p60 tidak didukung'); }
 
       encoder.configure({
         codec: chosenCodec,
@@ -1401,15 +1516,17 @@ async function exportVideo60FPS() {
       for (let f = 0; f < totalFrames; f++) {
         update(f === 0 ? 0 : dt);
         composer.render();
+        composeFrame(outCtx, W, H);
+        if (encoder.state !== 'configured') throw new Error('encoder berhenti');
 
         const timestamp = Math.round(f * (1_000_000 / fps));
         const duration = Math.round(1_000_000 / fps);
-        const frame = new VideoFrame(glCanvas, { timestamp, duration });
+        const frame = new VideoFrame(out, { timestamp, duration });
         encoder.encode(frame, { keyFrame: f % 60 === 0 });
         frame.close();
 
-        if (encoder.encodeQueueSize > 8) {
-          await encoder.flush();
+        while (encoder.encodeQueueSize > 6 && encoder.state === 'configured') {
+          await new Promise(r => setTimeout(r, 4));
         }
         if (f % 3 === 0 || f === totalFrames - 1) {
           recPct.textContent = `${Math.round(((f + 1) / totalFrames) * 100)}%`;
@@ -1438,7 +1555,7 @@ async function exportVideo60FPS() {
     mimeType = recCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
     ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
-    const stream = glCanvas.captureStream(60);
+    const stream = out.captureStream(60);
     const recorder = new MediaRecorder(stream, {
       mimeType: mimeType || undefined,
       videoBitsPerSecond: 18_000_000
@@ -1458,6 +1575,7 @@ async function exportVideo60FPS() {
     replay();
     update(0);
     composer.render();
+    composeFrame(outCtx, W, H);
     recorder.start(200);
 
     await new Promise(resolve => {
@@ -1470,6 +1588,7 @@ async function exportVideo60FPS() {
 
         update(stepDt);
         composer.render();
+        composeFrame(outCtx, W, H);
         recPct.textContent = `${Math.min(100, Math.round((elapsed / DURATION) * 100))}%`;
 
         if (elapsed < DURATION) {
@@ -1484,6 +1603,7 @@ async function exportVideo60FPS() {
   }
 
   // Kembalikan resolusi layar normal
+  renderingVideo = false;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   resize();
 
@@ -1495,7 +1615,7 @@ async function exportVideo60FPS() {
 
   const fileName = `berlin-3d-1080p-60fps.${ext}`;
   lastExportUrl = URL.createObjectURL(blob);
-  try { lastExportFile = new File([blob], fileName, { type: mimeType }); } catch {}
+  try { lastExportFile = new File([blob], fileName, { type: ext === 'mp4' ? 'video/mp4' : 'video/webm' }); } catch {}
 
   const link = $('recSaveLink');
   link.href = lastExportUrl;
@@ -1503,7 +1623,8 @@ async function exportVideo60FPS() {
   link.textContent = `Simpan ${ext.toUpperCase()} (${(blob.size / 1048576).toFixed(1)} MB)`;
   $('recShareBtn').style.display = (lastExportFile && navigator.canShare?.({ files: [lastExportFile] })) ? 'inline-block' : 'none';
 
-  try { link.click(); } catch {}
+  // di HP, klik otomatis bisa membuka video dan meninggalkan halaman; pakai tombol saja
+  if (!matchMedia('(pointer: coarse)').matches) { try { link.click(); } catch {} }
 
   recPct.textContent = '100%';
   recSub.textContent = `Video 1080p HD 60 FPS selesai! Ketuk tombol di bawah untuk menyimpan ke HP/Galeri:`;
@@ -1610,7 +1731,9 @@ addEventListener('keydown', e => {
 });
 
 /* ============ RESIZE ============ */
+let renderingVideo = false;
 function resize(){
+  if (renderingVideo) return;   // ukuran render tidak boleh berubah saat merekam
   const w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false);
@@ -1686,9 +1809,8 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min(0.25, Math.max(0, (now - prev) / 1000));
   prev = now;
   if (!seq.ready || seq.exporting) return;
-  readBass();
-  update(dt);
-  composer.render();
+  try { readBass(); update(dt); composer.render(); }
+  catch (err){ showError('ERROR', err.stack || err.message); }
 });
 document.addEventListener('visibilitychange', () => { prev = performance.now(); });
 </script>
