@@ -125,7 +125,7 @@ const CONFIG = {
   flare: 0.85,
   bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
   rotY: 0,             // arah hadap model (radian)
-  paths: null,         // jalur darah; null = bawaan (dari foto contoh). Tekan V untuk menyalin jalur Anda
+  paths: null,         // jalur darah; null = bawaan (khusus jari tengah: tetes huruf R -> kuku -> ke bawah)
   chains: true,        // rantai menjuntai kiri-kanan
   wire: true,          // kawat duri di belakang tulisan
   ringZoom: 0.55,      // seberapa dekat kamera ke cincin (0 = mati)
@@ -584,8 +584,7 @@ function fitModel(){
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D REALISTIS (KENTAL, GELAP MENGILAP, BASAH) ============ */
-// darah kental: warnanya disamakan dengan merah huruf R, kilap basah di permukaan
+/* ============ DARAH 3D REALISTIS (TETES HURUF R -> KUKU JARI TENGAH -> MENGALIR KE BAWAH) ============ */
 const COLOR_KEY = 'berlin-blood-color';
 const bloodColor = new THREE.Color('#9a0b08');   // cadangan jika merah tidak ditemukan
 const bloodProps = () => ({
@@ -653,7 +652,7 @@ function matchLetterColor(source, w, h){
     }
   if (reds.length < 3) return toast('Merah huruf R tidak terbaca. Tekan P lalu klik huruf R.', 6000);
   reds.sort((a, b) => a.r - b.r);
-  const mid = reds.slice(Math.floor(reds.length*0.2), Math.ceil(reds.length*0.85));   // buang yang terlalu gelap/terang
+  const mid = reds.slice(Math.floor(reds.length*0.2), Math.ceil(reds.length*0.85));
   const avg = mid.reduce((a, c) => a.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1/mid.length);
   setBloodColor(avg);
 }
@@ -691,26 +690,21 @@ const ribbonMat = new THREE.MeshPhysicalMaterial({
   normalMap: wetNormal, normalScale: new THREE.Vector2(0.3, 0.3),
   clearcoatNormalMap: wetNormal, clearcoatNormalScale: new THREE.Vector2(0.18, 0.18)
 });
-const stainMat = new THREE.MeshPhysicalMaterial({       // jejak basah tipis di kulit
+const stainMat = new THREE.MeshPhysicalMaterial({
   ...bloodProps(), roughness: 0.08, transparent: true, opacity: 0.5, depthWrite: false
 });
 
-/* ============ JALUR DARAH (diukur dari foto contoh) ============ */
-// piksel foto contoh -> satuan lebar tulisan: u dari tepi kiri, v turun dari puncak tulisan
+/* ============ JALUR DARAH KHUSUS JARI TENGAH (HURUF R -> TETES KE KUKU -> MENGALIR KE BAWAH) ============ */
 const fromPhoto = list => list.map(([x, y]) => [(x - 528)/1527, (y - 155)/1527]);
 const DEFAULT_PATHS = [
-  // jari manis, sisi kiri (titik pertama = asal tetesan di huruf R)
-  { strand: true,  start: 2.3, pts: fromPhoto([[1137,650],[1136,772],[1115,830],[1105,890],[1112,960],[1135,1030],[1130,1090],[1115,1140],[1130,1230],[1128,1350]]) },
-  // jari manis, sisi kanan
-  { strand: false, start: 3.2, pts: fromPhoto([[1150,778],[1180,830],[1190,900],[1205,980],[1213,1030],[1200,1085],[1205,1180],[1210,1275]]) },
-  // jari tengah, lewat kuku lalu di bawah cincin
-  { strand: true,  start: 2.6, pts: fromPhoto([[1245,615],[1243,658],[1245,720],[1224,780],[1222,850],[1230,910],[1235,980],[1228,1035],[1212,1085]]) },
-  // jari tengah, sisi kanan
-  { strand: false, start: 3.6, pts: fromPhoto([[1250,690],[1285,780],[1300,870],[1305,940],[1325,1010],[1346,1050],[1348,1150]]) },
+  // Aliran utama jari tengah: titik pertama = sumber tetes di huruf R, titik kedua = kuku jari tengah, lalu mengalir ke bawah melewati cincin
+  { strand: true,  start: 2.2, pts: fromPhoto([[1245,610],[1244,668],[1245,720],[1224,780],[1222,850],[1230,910],[1235,980],[1228,1045],[1214,1135]]) },
+  // Rembetan sisi kanan jari tengah (mulai setelah darah menggenang di kuku jari tengah)
+  { strand: false, start: 3.3, pts: fromPhoto([[1247,685],[1282,775],[1298,865],[1304,940],[1322,1010],[1340,1070],[1344,1165]]) },
 ];
-const NAIL = fromPhoto([[1244,668]])[0];     // genangan di kuku jari tengah
-const RING = fromPhoto([[1270,940]])[0];     // fokus kamera: cincin
-const PATH_KEY = 'berlin-paths-v5';
+const NAIL = fromPhoto([[1244,668]])[0];     // titik kuku jari tengah (tempat jatuhnya tetesan dari huruf R)
+const RING = fromPhoto([[1270,940]])[0];     // fokus kamera: cincin jari tengah
+const PATH_KEY = 'berlin-paths-v6';
 const FWD = new THREE.Vector3(0, 0, 1);
 let flow = null;
 
@@ -793,7 +787,7 @@ function centerLine(surf, pts2d, w, h){
 }
 
 /* lapisan cairan yang menempel di kulit: penampang cembung, tiap titik mengikuti permukaan mesh */
-function ribbon(surf, line, r0, phase, { wide = 1, depth = 0.8, shade, lift = 0.08, endDrop = true }){
+function ribbon(surf, line, r0, phase, { wide = 1, depth = 0.85, shade, lift = 0.08, endDrop = true }){
   const M = 8, pos = [], col = [], uv = [], idx = [], halves = [];
   let len = 0;
   line.forEach((c, i) => {
@@ -814,7 +808,7 @@ function ribbon(surf, line, r0, phase, { wide = 1, depth = 0.8, shade, lift = 0.
       const hit = surf.at(x, y);
       const z = hit && Math.abs(hit.p.z - c.z) < r0*5 ? hit.p.z : c.z - a*a*r0;
       pos.push(x, y, z + half*depth*Math.sqrt(Math.max(0, 1 - a*a)) + r0*lift);
-      const k = shade(s) * (1 + 0.5*Math.pow(a, 4));      // tepi tipis sedikit lebih terang
+      const k = shade(s) * (1 + 0.5*Math.pow(a, 4));
       col.push(k, k, k);
       uv.push(j/M, len/(r0*7));
     }
@@ -833,25 +827,11 @@ function ribbon(surf, line, r0, phase, { wide = 1, depth = 0.8, shade, lift = 0.
   return { geo, halves, rows: line.length - 1, per: M*6 };
 }
 
-/* untaian menggantung dari huruf R ke jari */
-function hangingStrand(a, b, r0){
-  const mid = a.clone().lerp(b, 0.5); mid.z = Math.max(a.z, b.z) + r0;
-  const curve = new THREE.CatmullRomCurve3([a, mid, b]);
-  const seg = 40, radial = 10;
-  const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
-  const pos = geo.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
-  for (let j = 0; j <= seg; j++){
-    const u = j/seg;
-    curve.getPointAt(u, c);
-    const r = r0 * (0.28 + 1.1*Math.pow(Math.abs(u - 0.5)*2, 3) + 0.45*Math.exp(-Math.pow((u - 0.68)/0.07, 2)));
-    for (let i = 0; i <= radial; i++){
-      const k = j*(radial+1) + i;
-      v.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c);
-      pos.setXYZ(k, v.x, v.y, v.z);
-    }
-  }
-  geo.computeVertexNormals();
-  return { geo, curve, seg, per: radial*6 };
+/* jalur jatuh tetesan dari huruf R tepat menuju kuku jari tengah */
+function dripTrajectory(a, b, r0){
+  const mid = a.clone().lerp(b, 0.5);
+  mid.z = Math.max(a.z, b.z) + r0 * 0.5;
+  return new THREE.CatmullRomCurve3([a, mid, b]);
 }
 
 function buildFlow(paths = currentPaths()){
@@ -864,7 +844,7 @@ function buildFlow(paths = currentPaths()){
   const surf = surfaceIndex(all);
   const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
-  const r0 = w*0.0068;
+  const r0 = w*0.0072;
   const world = ([u, v]) => [full.min.x + u*w, full.max.y - v*w];
   const toRig = p => rig.worldToLocal(p.clone());
   const group = new THREE.Group(); rig.add(group);
@@ -874,21 +854,22 @@ function buildFlow(paths = currentPaths()){
   const [lx, ly] = world([0.466, 0.24]);
   matchLetterColor(new THREE.Vector3(lx, ly, 0), w, h);
 
-  const streams = [], strands = [];
+  const streams = [], droppers = [];
   let endX = 0;
   paths.forEach((path, n) => {
     const pts = path.pts.map(world);
     const body = path.strand ? pts.slice(1) : pts;
     if (body.length < 2) return;
     const line = centerLine(surf, body, w, h);
-    const start = path.start ?? 2.4 + n*0.4;
-    // warna di pangkal sama dengan huruf R, makin ke bawah makin pekat
-    const main = ribbon(surf, line, r0, n*1.9, { shade: s => lerp(0.85, 0.34, smooth(clamp01(s/0.3))) });
+    const start = path.start ?? 2.2 + n*0.5;
+    // Aliran mulai mengalir ke bawah setelah tetesan pertama dari huruf R mengenai kuku jari tengah (~0.48s setelah start)
+    const flowStart = start + (path.strand ? 0.48 : 0);
+    const main = ribbon(surf, line, r0, n*1.9, { shade: s => lerp(0.88, 0.34, smooth(clamp01(s/0.35))) });
     const stain = ribbon(surf, line, r0, n*1.9 + 1.3, { wide: 1.9, depth: 0.08, lift: 0.04, endDrop: false, shade: () => 0.3 });
     main.geo.applyMatrix4(toLocal); stain.geo.applyMatrix4(toLocal);
     const s = { main, stain, mesh: add(main.geo, ribbonMat), wet: add(stain.geo, stainMat),
                 head: add(ballGeo, bloodMat), line: line.map(toRig), p: 0, q: 0,
-                start: start + (path.strand ? 0.55 : 0), dur: Math.max(2, 8.4 - start - (path.strand ? 0.55 : 0)) };
+                start: flowStart, dur: Math.max(2.4, 8.8 - flowStart) };
     s.wet.renderOrder = 1;
     streams.push(s);
     endX += line[line.length - 1].x;
@@ -896,25 +877,24 @@ function buildFlow(paths = currentPaths()){
     if (path.strand){
       const [sx, sy] = pts[0];
       const at = surf.at(sx, sy);
-      const a = new THREE.Vector3(sx, sy, Math.max(at ? at.p.z : line[0].z, line[0].z) + r0);
-      const b = line[0].clone(); b.z += r0*0.8;
-      const hs = hangingStrand(a, b, r0*0.95);
-      hs.geo.applyMatrix4(toLocal);
-      hs.curve.points.forEach(p => p.applyMatrix4(toLocal));
-      hs.curve.updateArcLengths();
+      const a = new THREE.Vector3(sx, sy, Math.max(at ? at.p.z : line[0].z, line[0].z) + r0*0.6);
+      const b = line[0].clone(); b.z += r0*0.35;
+      const curve = dripTrajectory(a, b, r0);
+      curve.points.forEach(p => p.applyMatrix4(toLocal));
+      curve.updateArcLengths();
       const bud = add(ballGeo, bloodMat);
-      bud.position.copy(hs.curve.points[0]);
-      strands.push({ ...hs, mesh: add(hs.geo, bloodMat), bud, start });
+      bud.position.copy(curve.points[0]);
+      droppers.push({ curve, bud, start });
     }
   });
 
-  // genangan di kuku jari tengah
+  // genangan di kuku jari tengah (tempat tetesan dari huruf R mendarat sebelum turun ke bawah)
   const [nx, ny] = world(NAIL);
   const nail = surf.at(nx, ny);
   let pool = null;
   if (nail){
     pool = add(ballGeo, bloodMat);
-    pool.position.copy(toRig(nail.p.clone().addScaledVector(nail.n, r0*0.25)));
+    pool.position.copy(toRig(nail.p.clone().addScaledVector(nail.n, r0*0.28)));
     pool.quaternion.setFromUnitVectors(FWD, nail.n);
   }
 
@@ -922,9 +902,9 @@ function buildFlow(paths = currentPaths()){
   const ringHit = surf.at(rx, ry);
   const ring = toRig(new THREE.Vector3(rx, ry, ringHit ? ringHit.p.z : full.max.z));
 
-  flow = { group, streams, strands, pool, ring, r0, w, h, box: full,
+  flow = { group, streams, droppers, pool, ring, r0, w, h, box: full,
            wristX: streams.length ? endX/streams.length : 0,
-           timer: 0, queue: 0,
+           timer: 0, period: 0.9, queue: 0, splashHit: 0,
            falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo, bloodMat), s: null, u: 0 })),
            beads: Array.from({ length: 10 }, () => ({ m: add(ballGeo, bloodMat), s: null, u: 0, v: 0 })) };
 
@@ -933,12 +913,12 @@ function buildFlow(paths = currentPaths()){
 
 function resetFlow(){
   if (!flow) return;
-  Object.assign(flow, { timer: 0, queue: 0 });
+  Object.assign(flow, { timer: 0, period: 0.9, queue: 0, splashHit: 0 });
   [...flow.falls, ...flow.beads].forEach(d => d.m.visible = false);
 }
 
 function burst(n = 14){
-  if (!flow || seq.t < 3 || (seq.mode === '11s' && seq.t > 9.4)) return;
+  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 9.4)) return;
   flow.queue = Math.min(10, flow.queue + Math.ceil(n/3));
 }
 
@@ -946,19 +926,22 @@ const pick = list => list[Math.floor(Math.random()*list.length)];
 function updateBlood(dt, dripping, t){
   if (!flow) return;
   const { r0 } = flow;
-  flow.strands.forEach(s => {
-    const q = smooth(range(t, s.start, s.start + 0.6));
-    const n = Math.floor(q*s.seg);
-    s.geo.setDrawRange(0, n*s.per);
-    s.mesh.visible = n > 0;
-    const grow = smooth(range(t, s.start - 0.3, s.start + 0.2));
-    s.bud.visible = grow > 0;
-    const breathe = 1 + 0.12*Math.sin(t*3 + s.start*7);
-    s.bud.scale.set(r0*1.5*grow, r0*2*grow*breathe, r0*1.2*grow);
+
+  // Tetesan menggantung di huruf R sebelum jatuh ke kuku jari tengah
+  const growRatio = clamp01(1 - (flow.timer / Math.max(0.05, flow.period)));
+  flow.droppers.forEach(d => {
+    const active = smooth(range(t, d.start - 0.35, d.start + 0.15)) * (dripping ? 1 : 0);
+    d.bud.visible = active > 0.01;
+    if (!d.bud.visible) return;
+    const swell = 0.75 + 0.65 * growRatio;
+    d.bud.position.copy(d.curve.points[0]);
+    d.bud.position.y -= r0 * 0.9 * growRatio;
+    d.bud.scale.set(r0 * 1.25 * active * swell, r0 * (1.35 + 0.95 * growRatio) * active, r0 * 1.15 * active * swell);
   });
 
+  // Aliran darah di jari tengah: mulai dari kuku lalu merambat ke bawah
   flow.streams.forEach(s => {
-    s.p = 1 - Math.pow(1 - range(t, s.start, s.start + s.dur), 1.6);       // kental: melambat di ujung
+    s.p = 1 - Math.pow(1 - range(t, s.start, s.start + s.dur), 1.55);
     s.q = range(s.p, 0.03, 1);
     const n = Math.floor(s.p*s.main.rows);
     s.main.geo.setDrawRange(0, n*s.main.per);
@@ -966,33 +949,41 @@ function updateBlood(dt, dripping, t){
     s.mesh.visible = s.wet.visible = s.head.visible = n > 0;
     if (!n) return;
     const half = s.main.halves[Math.min(n, Math.floor(s.main.rows*0.93))];
-    s.head.position.copy(s.line[n]); s.head.position.z += half*0.4;
-    s.head.scale.set(half*1.15, half*1.6, half*0.85);
+    s.head.position.copy(s.line[n]); s.head.position.z += half*0.42;
+    s.head.scale.set(half*1.2, half*1.65, half*0.88);
   });
 
+  flow.splashHit = Math.max(0, flow.splashHit - dt * 2.8);
   if (flow.pool){
-    const g = smooth(range(t, 3.0, 4.6));
+    const g = smooth(range(t, 2.6, 3.6));
     flow.pool.visible = g > 0;
-    flow.pool.scale.set(r0*1.9*g, r0*2.5*g, r0*0.75*g);
+    const pulseHit = 1 + flow.splashHit * 0.35;
+    flow.pool.scale.set(r0*2.1*g*pulseHit, r0*2.7*g*pulseHit, r0*0.8*g);
   }
 
-  if (dripping && t > 3){
+  // Tetesan jatuh dari huruf R ke kuku jari tengah
+  if (dripping && t >= 2.15){
     flow.timer -= dt;
     if (flow.timer <= 0){
-      const d = flow.falls.find(d => !d.m.visible), strand = pick(flow.strands);
-      if (d && strand){ d.s = strand; d.u = 0; d.m.visible = true; }
-      const b = flow.beads.find(b => !b.m.visible), live = flow.streams.filter(s => s.p > 0.15);
-      if (b && live.length){ b.s = pick(live); b.u = 0; b.v = rand(0.14, 0.26); b.m.visible = true; }
-      flow.timer = flow.queue > 0 ? 0.13 : rand(0.8, 1.3);
+      const d = flow.falls.find(d => !d.m.visible), dropper = pick(flow.droppers);
+      if (d && dropper){ d.s = dropper; d.u = 0; d.m.visible = true; }
+      const b = flow.beads.find(b => !b.m.visible), live = flow.streams.filter(s => s.p > 0.12);
+      if (b && live.length){ b.s = pick(live); b.u = 0; b.v = rand(0.15, 0.28); b.m.visible = true; }
+      flow.period = flow.timer = flow.queue > 0 ? 0.14 : rand(0.75, 1.15);
       if (flow.queue > 0) flow.queue--;
     }
   }
   flow.falls.forEach(d => {
     if (!d.m.visible) return;
-    d.u += dt/0.8;
-    if (d.u >= 1){ d.m.visible = false; return; }
-    d.s.curve.getPointAt(d.u*d.u, d.m.position);
-    d.m.scale.set(r0*0.75, r0*1.1, r0*0.75);
+    d.u += dt / 0.48;
+    if (d.u >= 1){
+      d.m.visible = false;
+      flow.splashHit = 1;
+      return;
+    }
+    const fallEase = d.u * d.u;
+    d.s.curve.getPointAt(fallEase, d.m.position);
+    d.m.scale.set(r0*(0.85 - d.u*0.12), r0*(1.15 + d.u*0.85), r0*(0.85 - d.u*0.12));
   });
   flow.beads.forEach(b => {
     if (!b.m.visible) return;
@@ -1001,8 +992,8 @@ function updateBlood(dt, dripping, t){
     if (b.u >= b.s.p || i >= b.s.line.length - 1){ b.m.visible = false; return; }
     const half = b.s.main.halves[i];
     b.m.position.copy(b.s.line[i]).lerp(b.s.line[i+1], b.u*(b.s.line.length - 1) - i);
-    b.m.position.z += half*0.45;
-    b.m.scale.set(half*0.85, half*1.7, half*0.6);
+    b.m.position.z += half*0.48;
+    b.m.scale.set(half*0.9, half*1.75, half*0.65);
   });
 }
 
@@ -1076,7 +1067,7 @@ function updateDecor(t, clock, s, film){
   chains.forEach(c => {
     c.g.visible = CONFIG.chains && body > 0.01;
     c.g.position.set(c.x, c.top + (1 - enter)*4 + leave*4, c.z);
-    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;   // berlawanan arah tangan
+    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;
     c.g.rotation.y = Math.sin(clock*0.45 + c.ph)*0.35;
   });
   wireRig.visible = CONFIG.wire && body > 0.01;
@@ -1195,7 +1186,7 @@ function update(dt){
   const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
   const rimOut = film ? 1 - smooth(range(t, 10.35, 10.85)) : 1;
   fx.uBody.value = body * (0.1 + 0.9*level);
-  fx.uRim.value = (0.85 + eclipse*1.4) * level * rimOut;   // tanpa denyut pada kulit & krom
+  fx.uRim.value = (0.85 + eclipse*1.4) * level * rimOut;
 
   const lamp = level * (1 - eclipse*0.85) * rimOut;
   rimRight.intensity = 2.4 * lamp;
@@ -1215,7 +1206,7 @@ function update(dt){
     mat.clearcoat = Math.max(0.001, body);
   }
 
-  const dripping = t >= 2.2 && (!film || t < 9.35);
+  const dripping = t >= 2.15 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
   updateDecor(t, clock, s, film);
   if (flow) flow.group.visible = !drawing && !(film && t > 10.45);
@@ -1267,7 +1258,6 @@ async function exportVideo60FPS() {
   $('panel').classList.add('hidden');
 
   const glCanvas = renderer.domElement;
-  // Kanvas 2D perantara agar Safari meng-encode frame Rec.709 solid (anti layar hitam di TikTok)
   const bridge = document.createElement('canvas');
   bridge.width = glCanvas.width;
   bridge.height = glCanvas.height;
@@ -1313,7 +1303,6 @@ async function exportVideo60FPS() {
 
   recorder.start();
 
-  // ikuti jam asli supaya durasi video tepat 11 detik di perangkat cepat maupun lambat
   const startAt = performance.now();
   let last = 0;
   while (last < DURATION) {
@@ -1416,12 +1405,12 @@ function startDrawing(){
   drawing = true; drawn = []; current = [];
   dots.clear(); rig.add(dots);
   seq.paused = true; seq.t = seq.clock = 8; controls.reset(); seq.dolly = 1;
-  toast('Gambar jalur: klik di huruf R, lalu menyusuri jari ke bawah. Enter = jalur berikutnya, C = simpan.', 9000);
+  toast('Gambar jalur jari tengah: klik di huruf R, lalu klik kuku jari tengah dan ke bawah. Enter = jalur cabang, C = simpan.', 9000);
 }
 function finishPath(){
   if (current.length < 3) return toast('Minimal 3 titik per jalur.');
-  drawn.push({ strand: true, pts: current }); current = [];
-  toast(`Jalur ${drawn.length} tersimpan. Gambar berikutnya, atau tekan C untuk selesai.`);
+  drawn.push({ strand: drawn.length === 0, pts: current }); current = [];
+  toast(`Jalur ${drawn.length} tersimpan. Gambar cabang berikutnya, atau tekan C untuk selesai.`);
 }
 function endDrawing(){
   if (current.length >= 3) finishPath();
@@ -1492,7 +1481,7 @@ function setProgress(p){
 
 async function onModel(gltf){
   model = gltf.scene;
-  model.rotation.y = CONFIG.rotY || 0;   // nilai kosong akan merusak semua titik model
+  model.rotation.y = CONFIG.rotY || 0;
   fitGroup.add(model);
   modelInfo = inspectModel(model);
   console.log('berlin.glb:', modelInfo.teks);
