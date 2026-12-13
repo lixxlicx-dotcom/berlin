@@ -27,10 +27,10 @@
     transition:opacity .35s,transform .35s}
   #panel.hidden{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(14px)}
   .row{display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
-  button,.filebtn{font:600 10.5px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2f2f5;cursor:pointer;
-    padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);transition:all .2s}
-  button:hover,.filebtn:hover{background:rgba(255,26,26,.28);border-color:rgba(255,90,90,.6)}
-  button.rec{background:rgba(180,15,25,.45);border-color:rgba(255,80,80,.55)}
+  button,.filebtn,a.dlbtn{font:600 10.5px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2f2f5;cursor:pointer;
+    padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);transition:all .2s;text-decoration:none;display:inline-block}
+  button:hover,.filebtn:hover,a.dlbtn:hover{background:rgba(255,26,26,.28);border-color:rgba(255,90,90,.6)}
+  button.rec,a.dlbtn.rec{background:rgba(180,15,25,.65);border-color:rgba(255,90,90,.75)}
   button:disabled{opacity:.45;cursor:not-allowed}
   #track{height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin:0 4px 6px;position:relative;overflow:hidden}
   #bar{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,#990000,#ff1a1a,#fff)}
@@ -40,11 +40,12 @@
     background:rgba(20,4,6,.9);border:1px solid rgba(255,60,60,.45);font-size:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .3s}
   #toast.show{opacity:1}
 
-  #recOverlay{position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);
+  #recOverlay{position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.86);backdrop-filter:blur(10px);
     display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
   #recOverlay.active{display:flex}
   #recPct{font:200 42px/1 ui-monospace,monospace;color:#fff}
-  #recSub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.75}
+  #recSub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.78;max-width:440px;line-height:1.6}
+  #recActions{display:none;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px}
 
   #loader{position:fixed;inset:0;z-index:30;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .5s;text-align:center;padding:20px}
   #loader.done{opacity:0;pointer-events:none}
@@ -78,7 +79,7 @@
     <button id="bPause">Pause</button>
     <button id="bMode">Mode: 11s</button>
     <button id="bMusic">Play Musik</button>
-    <button id="bExport" class="rec">Download MP4 60FPS</button>
+    <button id="bExport" class="rec">Download HD 60FPS</button>
     <button id="bFull">16:9 / Full</button>
     <button id="bHide">Hide UI</button>
   </div>
@@ -86,7 +87,12 @@
 
 <div id="recOverlay">
   <div id="recPct">0%</div>
-  <div id="recSub">Merender Video 11 Detik (60 FPS TikTok Ready)...</div>
+  <div id="recSub">Merender Video 1080p HD 60 FPS (11 Detik)...</div>
+  <div id="recActions">
+    <a id="recSaveLink" class="dlbtn rec" download="berlin-3d-1080p-60fps.mp4">Simpan MP4</a>
+    <button id="recShareBtn">Simpan ke Galeri / Share</button>
+    <button id="recCloseBtn">Tutup</button>
+  </div>
 </div>
 
 <div id="toast"></div>
@@ -291,7 +297,6 @@ function livingFogTexture(seed){
   const d = img.data;
   const rng = seeded(seed * 733 + 19);
 
-  // Sub-kumpalan kabut internal agar bentuknya tidak bulat simetris
   const puffs = Array.from({ length: 14 }, (_, i) => {
     const ang = (i / 14) * Math.PI * 2 + rng() * 0.6;
     const dist = 0.06 + rng() * 0.30;
@@ -315,7 +320,6 @@ function livingFogTexture(seed){
     return (hash2(ix, iy) * (1 - ux) + hash2(ix + 1, iy) * ux) * (1 - uy)
          + (hash2(ix, iy + 1) * (1 - ux) + hash2(ix + 1, iy + 1) * ux) * uy;
   };
-  // FBM halus 4 oktaf untuk serat asap & kedalaman volume kabut
   const fbm2 = (x, y) => {
     let v = 0, a = 0.52, f = 1.0;
     for (let i = 0; i < 4; i++) {
@@ -331,11 +335,10 @@ function livingFogTexture(seed){
     for (let px = 0; px < S; px++) {
       const nx = (px / S) * 2 - 1;
 
-      // Domain warping supaya serat asap melengkung alami seperti hembusan angin
       const wx = fbm2(nx * 2.1 + 1.4, ny * 2.1 - 0.8) - 0.5;
       const wy = fbm2(nx * 2.1 - 2.2, ny * 2.1 + 1.9) - 0.5;
       const detail = fbm2((nx + wx * 0.65) * 3.4, (ny + wy * 0.65) * 3.4);
-      const ridge = 1.0 - Math.abs(detail * 2.0 - 1.0); // lekukan gulungan asap
+      const ridge = 1.0 - Math.abs(detail * 2.0 - 1.0);
 
       let envelope = 0;
       for (let i = 0; i < puffs.length; i++) {
@@ -344,18 +347,15 @@ function livingFogTexture(seed){
         const dy = (ny + wy * 0.20 - p.y) / p.ry;
         const r2 = dx * dx + dy * dy;
         if (r2 < 1.35) {
-          const gVal = Math.exp(-r2 * 2.35) * p.w;
-          envelope += gVal;
+          envelope += Math.exp(-r2 * 2.35) * p.w;
         }
       }
 
-      // Redam tepi luar canvas supaya tidak pernah terlihat kotak
       const edgeGuard = Math.exp(-(nx * nx * 1.15 + ny * ny * 1.35));
       const density = clamp01((envelope * 0.34) * (0.58 + 0.62 * detail + 0.25 * ridge) * edgeGuard);
       const alpha = Math.pow(density, 1.18);
       if (alpha <= 0.002) continue;
 
-      // Pencahayaan 3D: bagian atas puncak gulungan kabut lebih terang, bagian cekung & bawah lebih berbayang
       const topHighlight = clamp01(0.68 - ny * 0.42);
       const volumeShade = clamp01(0.36 + topHighlight * 0.44 + detail * 0.24 + ridge * 0.14);
       const lum = Math.round(92 + volumeShade * 163);
@@ -375,7 +375,6 @@ function livingFogTexture(seed){
 
 const puffs = [livingFogTexture(11), livingFogTexture(29), livingFogTexture(53), livingFogTexture(89)];
 
-// Lapisan kabut bertekstur organik; lapisan depan (z > 0) rendah & terbuka di tengah bawah agar ujung tangan bersih
 const CLOUD_LAYERS = [
   { z:-3.8, y:0.068,  size:0.78, n:22, a:0.76, speed: 0.08, sway:0.10, waveAmp:0.030, waveFreq:2.8, dark:[0.58,0.34,0.34], warm:[1.04,0.74,0.68] },
   { z:-2.1, y:0.026,  size:0.66, n:26, a:0.84, speed:-0.13, sway:0.18, waveAmp:0.026, waveFreq:3.4, dark:[0.74,0.56,0.56], warm:[1.14,0.90,0.86] },
@@ -421,7 +420,6 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const edge = smooth(clamp01(Math.min(u, 1-u) / 0.12));
       const xPos = -span + u*span*2 - s*L.sway;
 
-      // Kabut depan (z > 0) menipis & turun di tengah bawah agar ujung pergelangan tangan & tetesan darah jatuh bersih
       const centerMask = Math.exp(-Math.pow(xPos / 1.65, 2));
       const centerDip = L.z > 0 ? centerMask * 0.085 : 0;
 
@@ -438,7 +436,6 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       c.cluster.rotation.z = Math.cos(u * Math.PI * 2 * L.waveFreq + li) * 0.06 + 0.05*Math.sin(t*0.55 + c.ph);
       c.cluster.rotation.y = -s * 0.16;
 
-      // Rotasi berlawanan antara lapisan depan & belakang menciptakan efek gulungan asap hidup
       c.front.rotation.z = Math.sin(t * 0.42 + c.ph) * 0.14 + t * c.spin;
       c.backLobe.rotation.z = -Math.cos(t * 0.38 + c.ph) * 0.16 - t * c.spin * 0.8;
       c.backLobe.position.x = 0.12 + Math.sin(t * 0.7 + c.ph) * 0.07;
@@ -1027,7 +1024,6 @@ function updateBlood(dt, dripping, t){
     d.m.scale.set(r*1.2, r*2.5, r*0.70);
   });
 
-  // Tetesan darah jatuh ramping & halus (tidak tebal) di bagian paling bawah
   const bottomActive = dripping && t >= 3.6;
   if (bottomActive){
     flow.bottomTimer -= dt;
@@ -1305,83 +1301,213 @@ function update(dt){
   $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 9 ? 'SHOWCASE' : t < 11 ? 'ABYSSAL SINK' : 'SELESAI';
 }
 
-/* ============ EXPORT VIDEO MP4 60FPS ANTI-LAYAR-HITAM TIKTOK ============ */
-async function exportVideo60FPS() {
-  if (seq.exporting || !seq.ready) return;
-  if (typeof MediaRecorder === 'undefined') {
-    toast('Browser tidak mendukung perekaman video langsung.');
+/* ============ EXPORT VIDEO 1080p HD 60FPS CFR (WEBCODECS + FALLBACK REALTIME) ============ */
+let lastExportUrl = null;
+let lastExportFile = null;
+
+function closeRecOverlay() {
+  $('recOverlay').classList.remove('active');
+  $('recActions').style.display = 'none';
+  seq.exporting = false;
+  showUI();
+}
+$('recCloseBtn').onclick = closeRecOverlay;
+$('recShareBtn').onclick = async () => {
+  if (!lastExportFile || !navigator.canShare?.({ files: [lastExportFile] })) {
+    $('recSaveLink').click();
     return;
   }
+  try {
+    await navigator.share({ files: [lastExportFile], title: 'BERLIN 3D HD 60FPS' });
+  } catch {}
+};
+
+function setRenderResolution(w, h, pr = 1) {
+  renderer.setPixelRatio(pr);
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(pr);
+  composer.setSize(w, h);
+  camera.aspect = 16 / 9;
+  camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+  shared.uAspect.value = w / h;
+}
+
+async function exportVideo60FPS() {
+  if (seq.exporting || !seq.ready) return;
+  if (lastExportUrl) { URL.revokeObjectURL(lastExportUrl); lastExportUrl = null; lastExportFile = null; }
 
   seq.exporting = true;
   const overlay = $('recOverlay');
   const recPct = $('recPct');
+  const recSub = $('recSub');
+  const recActions = $('recActions');
+  recActions.style.display = 'none';
+  recPct.textContent = '0%';
+  recSub.textContent = 'Menyiapkan Render 1080p Full HD 60 FPS...';
   overlay.classList.add('active');
   $('panel').classList.add('hidden');
 
-  const glCanvas = renderer.domElement;
-  const bridge = document.createElement('canvas');
-  bridge.width = glCanvas.width;
-  bridge.height = glCanvas.height;
-  const bCtx = bridge.getContext('2d', { alpha: false });
-
-  const fps = 60;
+  const W = 1920, H = 1080, fps = 60;
   const totalFrames = DURATION * fps;
   const dt = 1 / fps;
 
-  const candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-  const mimeType = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+  // Naikkan resolusi render ke 1920x1080 Full HD tajam selama proses ekspor
+  setRenderResolution(W, H, 1);
+  const glCanvas = renderer.domElement;
 
-  const stream = bridge.captureStream(30);
-  const recorder = new MediaRecorder(stream, {
-    mimeType: mimeType || undefined,
-    videoBitsPerSecond: 14_000_000
-  });
+  let blob = null;
+  let ext = 'mp4';
+  let mimeType = 'video/mp4';
 
-  const chunks = [];
-  recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  // Jalur 1 (Utama): WebCodecs VideoEncoder + mp4-muxer (100% 60 FPS CFR sejati, anti macet)
+  if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+    try {
+      const { Muxer, ArrayBufferTarget } = await import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs');
+      const target = new ArrayBufferTarget();
+      const muxer = new Muxer({
+        target,
+        video: { codec: 'avc', width: W, height: H },
+        fastStart: 'in-memory',
+        firstTimestampBehavior: 'offset'
+      });
 
-  const donePromise = new Promise(resolve => {
-    recorder.onstop = () => {
-      const blob = new Blob(chunks, { type: mimeType || 'video/mp4' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `berlin-3d-11s.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      resolve();
-    };
-  });
+      const encoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: e => console.error('Encoder error:', e)
+      });
 
-  seq.mode = '11s';
-  replay();
-  update(0);
-  composer.render();
-  bCtx.fillStyle = '#000';
-  bCtx.fillRect(0, 0, bridge.width, bridge.height);
-  bCtx.drawImage(glCanvas, 0, 0);
+      const codecCandidates = ['avc1.640028', 'avc1.4d002a', 'avc1.420028'];
+      let chosenCodec = 'avc1.420028';
+      for (const c of codecCandidates) {
+        const sup = await VideoEncoder.isConfigSupported({
+          codec: c, width: W, height: H, bitrate: 18_000_000, framerate: fps
+        });
+        if (sup.supported) { chosenCodec = c; break; }
+      }
 
-  recorder.start();
+      encoder.configure({
+        codec: chosenCodec,
+        width: W,
+        height: H,
+        bitrate: 18_000_000,
+        framerate: fps
+      });
 
-  for (let f = 1; f <= totalFrames; f++) {
-    update(dt);
-    composer.render();
-    bCtx.drawImage(glCanvas, 0, 0);
-    recPct.textContent = `${Math.round((f / totalFrames) * 100)}%`;
-    await new Promise(r => setTimeout(r, 16));
+      recSub.textContent = 'Merender 1080p HD 60 FPS (Frame-by-Frame Akurat)...';
+      seq.mode = '11s';
+      replay();
+
+      for (let f = 0; f < totalFrames; f++) {
+        update(f === 0 ? 0 : dt);
+        composer.render();
+
+        const timestamp = Math.round(f * (1_000_000 / fps));
+        const duration = Math.round(1_000_000 / fps);
+        const frame = new VideoFrame(glCanvas, { timestamp, duration });
+        encoder.encode(frame, { keyFrame: f % 60 === 0 });
+        frame.close();
+
+        if (encoder.encodeQueueSize > 8) {
+          await encoder.flush();
+        }
+        if (f % 3 === 0 || f === totalFrames - 1) {
+          recPct.textContent = `${Math.round(((f + 1) / totalFrames) * 100)}%`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+
+      await encoder.flush();
+      encoder.close();
+      muxer.finalize();
+      blob = new Blob([target.buffer], { type: 'video/mp4' });
+    } catch (err) {
+      console.warn('WebCodecs fallback ke MediaRecorder:', err);
+      blob = null;
+    }
   }
 
-  recorder.stop();
-  await donePromise;
+  // Jalur 2 (Fallback): MediaRecorder Real-Time 60 FPS dengan timestamp waktu nyata
+  if (!blob && typeof MediaRecorder !== 'undefined') {
+    const recCandidates = [
+      'video/mp4;codecs=avc1.42E01E',
+      'video/mp4',
+      'video/webm;codecs=vp9',
+      'video/webm'
+    ];
+    mimeType = recCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+    ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
-  overlay.classList.remove('active');
-  seq.exporting = false;
-  showUI();
-  toast(`Video berlin-3d-11s.${ext} siap dipost ke TikTok!`, 4500);
+    const stream = glCanvas.captureStream(60);
+    const recorder = new MediaRecorder(stream, {
+      mimeType: mimeType || undefined,
+      videoBitsPerSecond: 18_000_000
+    });
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+    const stopped = new Promise(resolve => {
+      recorder.onstop = () => {
+        blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/mp4' });
+        resolve();
+      };
+    });
+
+    recSub.textContent = 'Merekam Real-Time 1080p HD 60 FPS (11 Detik)...';
+    seq.mode = '11s';
+    replay();
+    update(0);
+    composer.render();
+    recorder.start(200);
+
+    await new Promise(resolve => {
+      const startTime = performance.now();
+      let lastTime = startTime;
+      function stepRec(now) {
+        const elapsed = (now - startTime) / 1000;
+        const stepDt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        update(stepDt);
+        composer.render();
+        recPct.textContent = `${Math.min(100, Math.round((elapsed / DURATION) * 100))}%`;
+
+        if (elapsed < DURATION) {
+          requestAnimationFrame(stepRec);
+        } else {
+          setTimeout(() => { recorder.stop(); resolve(); }, 150);
+        }
+      }
+      requestAnimationFrame(stepRec);
+    });
+    await stopped;
+  }
+
+  // Kembalikan resolusi layar normal
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  resize();
+
+  if (!blob || blob.size < 1000) {
+    recSub.textContent = 'Gagal membuat file video di browser ini.';
+    recActions.style.display = 'flex';
+    return;
+  }
+
+  const fileName = `berlin-3d-1080p-60fps.${ext}`;
+  lastExportUrl = URL.createObjectURL(blob);
+  try { lastExportFile = new File([blob], fileName, { type: mimeType }); } catch {}
+
+  const link = $('recSaveLink');
+  link.href = lastExportUrl;
+  link.download = fileName;
+  link.textContent = `Simpan ${ext.toUpperCase()} (${(blob.size / 1048576).toFixed(1)} MB)`;
+  $('recShareBtn').style.display = (lastExportFile && navigator.canShare?.({ files: [lastExportFile] })) ? 'inline-block' : 'none';
+
+  try { link.click(); } catch {}
+
+  recPct.textContent = '100%';
+  recSub.textContent = `Video 1080p HD 60 FPS selesai! Ketuk tombol di bawah untuk menyimpan ke HP/Galeri:`;
+  recActions.style.display = 'flex';
 }
 
 /* ============ UI ============ */
