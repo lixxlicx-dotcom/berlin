@@ -124,6 +124,7 @@ const CONFIG = {
   cloudDensity: 1.25,
   flare: 0.85,
   bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
+  rotY: 0,             // arah hadap model (radian)
   paths: null,         // jalur darah; null = bawaan (dari foto contoh). Tekan V untuk menyalin jalur Anda
   chains: true,        // rantai menjuntai kiri-kanan
   wire: true,          // kawat duri di belakang tulisan
@@ -1488,7 +1489,7 @@ function setProgress(p){
 
 async function onModel(gltf){
   model = gltf.scene;
-  model.rotation.y = CONFIG.rotY;
+  model.rotation.y = CONFIG.rotY || 0;   // nilai kosong akan merusak semua titik model
   fitGroup.add(model);
   modelInfo = inspectModel(model);
   console.log('berlin.glb:', modelInfo.teks);
