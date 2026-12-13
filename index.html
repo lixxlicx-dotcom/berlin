@@ -1231,7 +1231,6 @@ const snakeMat = new THREE.MeshPhysicalMaterial({ map: skin.map, bumpMap: skin.b
 const snakeEye = new THREE.MeshBasicMaterial({ color: '#ff0000' });
 const snakePupil = new THREE.MeshBasicMaterial({ color: '#100000' });
 const snakeTongueMat = new THREE.MeshBasicMaterial({ color: '#c3101c' });
-const eyeGlowMat = new THREE.SpriteMaterial({ color: '#ff0a00', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
 
 // interpolasi halus (posisi dan laju menyambung) antar titik waktu [detik, jarak, laju]
 function glide(keys, t){
@@ -1249,17 +1248,34 @@ function buildSnake(){
   const cy = (b.min.y + b.max.y)/2 - PIVOT_Y, cz = (b.min.z + b.max.z)/2;
   const ry = (b.max.y - b.min.y)/2 + 0.09, rz = (b.max.z - b.min.z)/2 + 0.13;
   const x0 = b.min.x - 0.10, x1 = b.max.x + 0.10;
-  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.85);
-  // lintasan tertutup: maju sambil melilit dari B ke N, lalu pulang lewat belakang huruf
-  const pts = [];
-  for (let i = 0; i <= 64; i++){
-    const u = i/64, a = Math.PI + u*Math.PI*4;
-    pts.push(new THREE.Vector3(lerp(x0, x1, u), cy + sq(Math.sin(a))*ry, cz + sq(Math.cos(a))*rz));
-  }
-  pts.push(new THREE.Vector3(x1 + 0.30, cy + ry*0.5, cz - rz - 0.05));
-  for (let i = 1; i < 6; i++)
-    pts.push(new THREE.Vector3(lerp(x1, x0, i/6), cy + Math.sin(i/6*Math.PI)*ry*0.6, cz - rz - 0.18));
-  pts.push(new THREE.Vector3(x0 - 0.30, cy + ry*0.5, cz - rz - 0.05));
+  // titik-titik logam huruf (koordinat rig)
+  const metalPts = sampleVertices(model, 60000).filter(q => b.containsPoint(q));
+  metalPts.forEach(q => { q.y -= PIVOT_Y; });
+  const R = 0.095;
+  // seperti tali yang ditarik kencang: cari permukaan huruf terluar ke arah (dy, dz) pada posisi x
+  const hug = (x, dy, dz) => {
+    let near = [];
+    for (let half = 0.14; near.length < 12 && half < 1.2; half *= 1.7) near = metalPts.filter(q => Math.abs(q.x - x) < half);
+    if (!near.length) return new THREE.Vector3(x, cy + dy*ry, cz + dz*rz);
+    near.sort((p1, p2) => (p1.y*dy + p1.z*dz) - (p2.y*dy + p2.z*dz));
+    const q = near[Math.floor((near.length - 1)*0.98)];   // abaikan duri paling ujung
+    return new THREE.Vector3(x, q.y + dy*R*0.85, q.z + dz*R*0.85);
+  };
+  const soften = (list, passes) => {
+    for (let n = 0; n < passes; n++)
+      for (let i = 1; i < list.length - 1; i++){
+        list[i].y = (list[i-1].y + 2*list[i].y + list[i+1].y)/4;
+        list[i].z = (list[i-1].z + 2*list[i].z + list[i+1].z)/4;
+      }
+    return list;
+  };
+  // lintasan tertutup: maju sambil melilit dari B ke N, lalu pulang menempel di punggung huruf
+  const wrap = soften(Array.from({ length: 97 }, (_, i) => {
+    const u = i/96, a = Math.PI + u*Math.PI*4;
+    return hug(lerp(x0, x1, u), Math.sin(a), Math.cos(a));
+  }), 2);
+  const back = soften(Array.from({ length: 13 }, (_, i) => hug(lerp(x1, x0, i/12), 0, -1)), 3);
+  const pts = wrap.concat(back.slice(1, -1));
   const loop = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
   loop.arcLengthDivisions = 1200;
   // lintasan jatuh: dari atas layar turun ke belakang huruf B
@@ -1271,7 +1287,7 @@ function buildSnake(){
   drop.arcLengthDivisions = 400;
   const total = loop.getLength(), dropLen = drop.getLength();
   const front = total*0.64;                   // kira-kira panjang bagian depan (B -> N)
-  const bodyLen = front*0.55, R = 0.095;
+  const bodyLen = front*0.55;
   // jatuh makin cepat, lalu kepala mengikuti sorotan kamera B -> N
   const v = front/7;
   const KEYS = [[1.3, 0, 0], [3.7, dropLen + front*0.08, v*1.5], [10.8, dropLen + front, v*0.8]];
@@ -1303,10 +1319,11 @@ function buildSnake(){
   part(snakeMat, 0.132, 0.085, 0.175, 0, 0, 0.09);         // tengkorak
   part(snakeMat, 0.078, 0.052, 0.120, 0, -0.008, 0.215);   // moncong
   for (const side of [-1, 1]){
-    part(snakeEye,   0.040, 0.040, 0.040, side*0.093, 0.045, 0.165);
-    part(snakePupil, 0.008, 0.030, 0.012, side*0.129, 0.049, 0.176);
-    const glow = new THREE.Sprite(eyeGlowMat);
-    glow.position.set(side*0.108, 0.055, 0.180); glow.scale.setScalar(0.17); head.add(glow);
+    // mata tertanam di tengkorak, pupil menempel di permukaan mata, alis menutup sebagian atasnya
+    const ex = side*0.094, ey = 0.036, ez = 0.165, er = 0.031;
+    part(snakeEye, er, er, er, ex, ey, ez);
+    part(snakePupil, 0.006, 0.021, 0.008, ex + side*er*0.90, ey + er*0.22, ez + er*0.22);
+    part(snakeMat, 0.040, 0.017, 0.052, side*0.082, 0.062, 0.160);
   }
   const tongue = new THREE.Group();
   const stem = new THREE.CylinderGeometry(0.008, 0.010, 0.14, 6); stem.rotateX(Math.PI/2); stem.translate(0, 0, 0.07);
@@ -1339,7 +1356,7 @@ function buildSnake(){
   };
   // gerak meliuk yang merambat dari leher ke ekor
   const slither = (f, t, falling) => Math.sin((1 - f)*bodyLen*4.6 - t*4.2)
-    * (0.045 + 0.13*falling) * smooth(clamp01((1 - f)/0.18));
+    * (0.012 + 0.15*falling) * smooth(clamp01((1 - f)/0.18));
 
   const update = t => {
     const dist = glide(KEYS, t), falling = 1 - smooth(range(t, 2.6, 4.6));
@@ -1563,7 +1580,6 @@ function buildHalo(box){
   }
   buildSparks(w, cx, cy, box.min.z - 0.35);
   snake = buildSnake();
-  if (!eyeGlowMat.map) eyeGlowMat.map = softTex();
   snake.body.userData.chain = snake.head.userData.chain = true;
   haloRig.add(snake.body, snake.head);
   wings = [1, -1].map(side => {
@@ -1594,7 +1610,6 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
     snake.update(t);
     snakeMat.color.setScalar(body);
     snakeMat.envMapIntensity = 1.3*lit;
-    eyeGlowMat.opacity = 0.75*lit;
     snakeEye.color.set('#ff0000').multiplyScalar(body);
     snakeTongueMat.color.set('#c3101c').multiplyScalar(body);
   }
