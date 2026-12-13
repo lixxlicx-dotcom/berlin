@@ -551,10 +551,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.14, 0.42, 0.90)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
-  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, tTitle:{value:null}, uTitle:{value:0}, tSplat:{value:null}, uSplat:{value:0}, uSlide:{value:0} },
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, tTitle:{value:null}, uTitle:{value:0} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse, tTitle, tSplat; uniform float uTime,uFade,uTitle,uSplat,uSlide; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tTitle; uniform float uTime,uFade,uTitle; varying vec2 vUv;
     void main(){
       vec2 v = vUv - 0.5;
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -562,47 +562,11 @@ const grain = new ShaderPass({
       float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
       c += (g - 0.5) * 0.032;
       c *= 1.0 - smoothstep(0.36, 0.82, length(v)) * 0.55 * smoothstep(-0.45, 0.0, v.y);
-      // darah di lensa: muncul cepat, merosot sedikit, membiaskan gambar di bawahnya
-      vec4 blood = texture2D(tSplat, vUv + vec2(0.0, uSlide*0.025));
-      float wetA = blood.a * uSplat;
-      if (wetA > 0.001){
-        vec3 behind = texture2D(tDiffuse, vUv + (blood.r - 0.4)*0.018*blood.a).rgb;
-        c = mix(c, mix(behind*blood.rgb*1.4, blood.rgb, 0.65), wetA*0.92);
-      }
       vec4 ti = texture2D(tTitle, vUv);
       gl_FragColor = vec4(mix(c * uFade, ti.rgb, ti.a * uTitle), 1.0);
     }`
 });
 composer.addPass(grain);
-
-function splatTexture(){
-  const c = document.createElement('canvas'); c.width = 960; c.height = 540;
-  const g = c.getContext('2d'), rnd = seeded(777);
-  const drop = (x, y, r) => {
-    const grad = g.createRadialGradient(x - r*0.3, y - r*0.35, r*0.05, x, y, r);
-    grad.addColorStop(0, '#c4211a'); grad.addColorStop(0.35, '#800605'); grad.addColorStop(1, '#3d0000');
-    g.fillStyle = grad;
-    g.beginPath();
-    for (let i = 0; i <= 22; i++){
-      const a = i/22*Math.PI*2, rr = r*(0.82 + rnd()*0.34);
-      g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a)*rr, y + Math.sin(a)*rr);
-    }
-    g.fill();
-  };
-  // sedikit saja: menggerombol di sudut bawah, tengah tetap bersih
-  [[95, 455, 46], [860, 470, 38], [805, 105, 20], [150, 130, 12]].forEach(([x, y, r]) => {
-    drop(x, y, r);
-    for (let i = 0; i < 16; i++){
-      const a = rnd()*Math.PI*2, d = r*(1.3 + rnd()*2.2);
-      drop(x + Math.cos(a)*d, y + Math.sin(a)*d, 1.5 + rnd()*r*0.14);
-    }
-    g.fillStyle = '#5a0302';
-    g.fillRect(x - r*0.12, y, r*0.2, r*1.3);
-    drop(x - r*0.02, y + r*1.35, r*0.18);
-  });
-  return new THREE.CanvasTexture(c);
-}
-grain.uniforms.tSplat.value = splatTexture();
 
 /* ============ GROUP UTAMA & PANTULAN PADA LOGAM/CINCIN/KULIT (TERPISAH DARI DARAH) ============ */
 const rig = new THREE.Group();
@@ -1641,8 +1605,6 @@ function update(dt){
   applyShots(film ? t : -1, clock);
   sweepShine(clock, smooth(range(t, 2.2, 3.0)) * (film ? 1 - smooth(range(t, 25, 26)) : 1));
   shared.uClose.value = film ? shotWeight(t) : 0;
-  grain.uniforms.uSplat.value = film ? range(t, 22.6, 22.75) * (1 - smooth(range(t, 23.9, 25.0))) : 0;
-  grain.uniforms.uSlide.value = range(t, 22.6, 25.0);
 
   shared.uTime.value = clock;
   shared.uSway.value = s;
