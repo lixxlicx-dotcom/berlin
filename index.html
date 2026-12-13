@@ -73,11 +73,11 @@
 
 <div id="panel" class="hidden">
   <div id="track"><div id="bar"></div></div>
-  <div id="info"><span id="phase">INTRO</span><span id="time">00.0 / 18.0</span></div>
+  <div id="info"><span id="phase">INTRO</span><span id="time">00.0 / 27.0</span></div>
   <div class="row">
-    <button id="bReplay">Replay 18s</button>
+    <button id="bReplay">Replay 27s</button>
     <button id="bPause">Pause</button>
-    <button id="bMode">Mode: 18s</button>
+    <button id="bMode">Mode: 27s</button>
     <button id="bMusic">Play Musik</button>
     <button id="bExport" class="rec">Download HD 60FPS</button>
     <button id="bFull">16:9 / Full</button>
@@ -87,7 +87,7 @@
 
 <div id="recOverlay">
   <div id="recPct">0%</div>
-  <div id="recSub">Merender video (18 detik)...</div>
+  <div id="recSub">Merender video (27 detik)...</div>
   <div id="recActions">
     <a id="recSaveLink" class="dlbtn rec" download="berlin-3d-1080p-60fps.mp4">Simpan MP4</a>
     <button id="recShareBtn">Simpan ke Galeri / Share</button>
@@ -158,8 +158,9 @@ const CONFIG = {
   wings: true,
   sigil: true,
   closeup: true,
+  rings: [[0.452, 0.555], [0.560, 0.515]],   // posisi cincin yang disorot [kiri-kanan, bawah-atas]
 };
-const DURATION = 18;
+const DURATION = 27;
 const FOV = 30, CAM_Z = 10;
 const VIEW_H = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const PIVOT_Y = -VIEW_H / 2;
@@ -250,7 +251,7 @@ const noiseGLSL = `
 `;
 const shared = {
   uTime:{value:0}, uLevel:{value:0}, uEclipse:{value:0}, uBass:{value:0},
-  uPulse:{value:0}, uSway:{value:0}, uAspect:{value:16/9}, uWarm:{value:0}, uFlare:{value:0}, uSunGlint:{value:0}
+  uPulse:{value:0}, uSway:{value:0}, uAspect:{value:16/9}, uWarm:{value:0}, uFlare:{value:0}, uSunGlint:{value:0}, uClose:{value:0}
 };
 
 const bgMat = new THREE.ShaderMaterial({
@@ -465,7 +466,7 @@ function updateClouds(t, s, level, warm, eclipse, sink){
         const nearEdge = Math.abs(xPos - (flow ? flow.handX*depth : 0)) - size*1.85*0.42;
         centerFade = smooth(range(nearEdge, clear, clear + 0.5));
       }
-      const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis * centerFade;
+      const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis * centerFade * (L.z > 0 ? 1 - shared.uClose.value : 1);
       c.matA.opacity = op;
       c.matB.opacity = op * 0.88;
       const l = 0.48 + 0.52*level;
@@ -550,10 +551,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.14, 0.42, 0.90)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grain = new ShaderPass({
-  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, tTitle:{value:null}, uTitle:{value:0} },
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uFade:{value:1}, tTitle:{value:null}, uTitle:{value:0}, tSplat:{value:null}, uSplat:{value:0}, uSlide:{value:0} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse, tTitle; uniform float uTime,uFade,uTitle; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tTitle, tSplat; uniform float uTime,uFade,uTitle,uSplat,uSlide; varying vec2 vUv;
     void main(){
       vec2 v = vUv - 0.5;
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -561,11 +562,47 @@ const grain = new ShaderPass({
       float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime*7.31)*917.0, vec2(12.9898,78.233))) * 43758.5453);
       c += (g - 0.5) * 0.032;
       c *= 1.0 - smoothstep(0.36, 0.82, length(v)) * 0.55 * smoothstep(-0.45, 0.0, v.y);
+      // darah di lensa: muncul cepat, merosot sedikit, membiaskan gambar di bawahnya
+      vec4 blood = texture2D(tSplat, vUv + vec2(0.0, uSlide*0.025));
+      float wetA = blood.a * uSplat;
+      if (wetA > 0.001){
+        vec3 behind = texture2D(tDiffuse, vUv + (blood.r - 0.4)*0.018*blood.a).rgb;
+        c = mix(c, mix(behind*blood.rgb*1.4, blood.rgb, 0.65), wetA*0.92);
+      }
       vec4 ti = texture2D(tTitle, vUv);
       gl_FragColor = vec4(mix(c * uFade, ti.rgb, ti.a * uTitle), 1.0);
     }`
 });
 composer.addPass(grain);
+
+function splatTexture(){
+  const c = document.createElement('canvas'); c.width = 960; c.height = 540;
+  const g = c.getContext('2d'), rnd = seeded(777);
+  const drop = (x, y, r) => {
+    const grad = g.createRadialGradient(x - r*0.3, y - r*0.35, r*0.05, x, y, r);
+    grad.addColorStop(0, '#c4211a'); grad.addColorStop(0.35, '#800605'); grad.addColorStop(1, '#3d0000');
+    g.fillStyle = grad;
+    g.beginPath();
+    for (let i = 0; i <= 22; i++){
+      const a = i/22*Math.PI*2, rr = r*(0.82 + rnd()*0.34);
+      g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a)*rr, y + Math.sin(a)*rr);
+    }
+    g.fill();
+  };
+  // sedikit saja: menggerombol di sudut bawah, tengah tetap bersih
+  [[95, 455, 46], [860, 470, 38], [805, 105, 20], [150, 130, 12]].forEach(([x, y, r]) => {
+    drop(x, y, r);
+    for (let i = 0; i < 16; i++){
+      const a = rnd()*Math.PI*2, d = r*(1.3 + rnd()*2.2);
+      drop(x + Math.cos(a)*d, y + Math.sin(a)*d, 1.5 + rnd()*r*0.14);
+    }
+    g.fillStyle = '#5a0302';
+    g.fillRect(x - r*0.12, y, r*0.2, r*1.3);
+    drop(x - r*0.02, y + r*1.35, r*0.18);
+  });
+  return new THREE.CanvasTexture(c);
+}
+grain.uniforms.tSplat.value = splatTexture();
 
 /* ============ GROUP UTAMA & PANTULAN PADA LOGAM/CINCIN/KULIT (TERPISAH DARI DARAH) ============ */
 const rig = new THREE.Group();
@@ -952,7 +989,10 @@ function buildFlow(srcLocal, tipLocal){
   });
 
   flow = {
-    path: new THREE.CatmullRomCurve3(main.map(q => q.p.clone().applyMatrix4(toLocal))),
+    rings: CONFIG.rings.map(([fx, fy]) => {
+      const x = full.min.x + w*fx, y = full.min.y + h*fy, hit = surf.at(x, y);
+      return new THREE.Vector3(x, y, hit ? hit.p.z : tip.p.z).applyMatrix4(toLocal);
+    }),
     group, streams, src, end, bottomEnds, bottomBuds, load: bottomEnds.map(() => 0.5),
     handX: (wristX - (full.min.x + full.max.x)/2), r0, bud, splash, splashCore, box: full,
     timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
@@ -993,7 +1033,7 @@ function spawnBottomDrop(idx){
 }
 
 function burst(n = 14){
-  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 16.4)) return;
+  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 25.4)) return;
   flow.queue = Math.min(14, flow.queue + Math.ceil(n/3));
 }
 
@@ -1107,22 +1147,14 @@ const chainMat = metal('#c8c8d4', 0.08, 1.85);
 const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 8, 18);
 const chainPaths = [];   // { curve, glint }
 
-// rantai dalam koordinat sayap kanan (sayap kiri otomatis tercermin)
-function buildChain(w, [ka, kb, r0, r1, turns, lean]){
-  const xa = w*ka, xb = w*kb, yc = 0.08, pts = [];
-  const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2);
-  pts.push(new THREE.Vector3(xa + lean, 3.3, 0.05), new THREE.Vector3(xa + lean*0.25, 1.7, 0.12));
-  for (let i = 0; i <= 36; i++){
-    const u = i/36, x = lerp(xa, xb, u), a = Math.PI/2 - u*turns*Math.PI*2, ry = lerp(r0, r1, u);
-    pts.push(new THREE.Vector3(x, yc + Math.sin(a)*ry, bend(x) + 0.05 + Math.cos(a)*0.36));
-  }
-  pts.push(new THREE.Vector3(xb - 0.04, yc - 0.85, bend(xb) + 0.08), new THREE.Vector3(xb - 0.06, yc - 1.25, bend(xb) + 0.06));
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const n = Math.floor(curve.getLength()/0.165), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+// rantai mengikuti titik-titik yang diberikan
+function buildChain(points){
+  const curve = new THREE.CatmullRomCurve3(points);
+  const n = Math.floor(curve.getLength()/0.17), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
   const parts = [];
   for (let i = 0; i <= n; i++){
     const g = linkGeo.clone();
-    g.scale(0.72, 1.05, 0.72);
+    g.scale(0.76, 1.08, 0.76);
     g.rotateY(i % 2 ? Math.PI/2 : 0);   // mata rantai selang-seling tegak lurus
     g.applyQuaternion(q.setFromUnitVectors(Y, curve.getTangentAt(i/n)));
     const p = curve.getPointAt(i/n);
@@ -1130,6 +1162,105 @@ function buildChain(w, [ka, kb, r0, r1, turns, lean]){
     parts.push(g);
   }
   return { mesh: joined(parts, chainMat), curve };
+}
+
+// satu rantai datang dari sudut layar (side: -1 kiri, 1 kanan; up: 1 atas, -1 bawah)
+// rantai atas melilit sayap, rantai bawah melilit pergelangan tangan
+function cornerChain(side, up, w, cx, cy, zw, wrist){
+  const screen = (nx, ny, z) => new THREE.Vector3(
+    side*nx*VIEW_H*(16/9)/2*(CAM_Z - z)/CAM_Z, up*ny*VIEW_H/2*(CAM_Z - z)/CAM_Z - PIVOT_Y, z);
+  let pts;
+  if (up > 0){
+    const wing = (lx, ly, lz) => new THREE.Vector3(cx + side*(w*0.36 + lx), cy + ly, zw + lz);
+    const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2) + x*0.15;
+    pts = [screen(1.22, 1.28, 0.3), screen(0.90, 0.98, 0.35)];
+    for (let i = 0; i <= 32; i++){
+      const u = i/32, lx = w*lerp(0.34, 0.08, u), a = Math.PI/2 - u*1.75*Math.PI*2, ry = lerp(0.76, 0.50, u);
+      pts.push(wing(lx, 0.08 + Math.sin(a)*ry, bend(lx) + 0.05 + Math.cos(a)*0.38));
+    }
+  } else {
+    const y0 = wrist.y + (side < 0 ? 0.13 : -0.07);
+    pts = [screen(1.20, 1.22, 2.9), screen(0.80, 0.90, 2.6),
+           new THREE.Vector3(wrist.x + side*(wrist.rx + 0.85), y0 - 0.30, wrist.z + 0.7)];
+    for (let i = 0; i <= 40; i++){
+      const u = i/40, a = u*1.6*Math.PI*2;
+      pts.push(new THREE.Vector3(
+        wrist.x + side*Math.cos(a)*wrist.rx, y0 + u*0.20*side*-1 + Math.sin(a)*0.05, wrist.z + Math.sin(a)*wrist.rz));
+    }
+  }
+  return buildChain(pts);
+}
+
+// ukuran pergelangan tangan (koordinat rig), supaya lilitan rantai pas
+function wristInfo(box){
+  const h = box.max.y - box.min.y, y = box.min.y + h*0.17;
+  const slice = sampleVertices(model, 40000).filter(v => Math.abs(v.y - y) < h*0.02);
+  const b = new THREE.Box3().setFromPoints(slice);
+  if (slice.length < 8) b.set(new THREE.Vector3(-0.55, y, -0.3), new THREE.Vector3(0.55, y, 0.3));
+  return { x: (b.min.x + b.max.x)/2, y: y - PIVOT_Y, z: (b.min.z + b.max.z)/2,
+           rx: (b.max.x - b.min.x)/2 + 0.07, rz: (b.max.z - b.min.z)/2 + 0.07 };
+}
+
+/* ---- kilap berkedip di nama, cincin, sayap, dan rantai ---- */
+const sparks = [];
+function addSpark(pos, size, ph, onTop){
+  const make = (map, color) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, opacity: 0,
+      depthWrite: false, depthTest: !onTop, blending: THREE.AdditiveBlending }));
+    sp.position.copy(pos); sp.renderOrder = 29; sp.userData.chain = true;   // ikut dibersihkan saat dibangun ulang
+    haloRig.add(sp);
+    return sp;
+  };
+  sparks.push({ star: make(glintTex, '#fff6f0'), glow: make(softTex(), '#ffb4a4'), size, ph });
+}
+let softMap = null;
+const softTex = () => softMap || (softMap = glowTexture(false));
+
+function buildSparks(w, cx, cy, zw){
+  sparks.length = 0;
+  // nama: menempel di permukaan logam terdepan pada tiap huruf
+  const front = sampleVertices(model, 30000).filter(v => letters.containsPoint(v));
+  for (let i = 0; i < 6; i++){
+    const x0 = lerp(letters.min.x, letters.max.x, i/6), x1 = lerp(letters.min.x, letters.max.x, (i + 1)/6);
+    const yMid = lerp(letters.min.y, letters.max.y, i % 2 ? 0.35 : 0.55);
+    let best = null;
+    for (const v of front) if (v.x >= x0 && v.x < x1 && v.y >= yMid && (!best || v.z > best.z)) best = v;
+    if (best) addSpark(new THREE.Vector3(best.x, best.y - PIVOT_Y, best.z + 0.08), 0.46, i*1.13, true);
+  }
+  // cincin
+  if (flow) flow.rings.forEach((r, i) => addSpark(new THREE.Vector3(r.x, r.y, r.z + 0.10), 0.26, 2.2 + i*2.6, true));
+  // ujung bulu sayap
+  for (const side of [-1, 1])
+    [[34, 0.33, 0], [7, 0.43, 2], [-19, 0.30, 4]].forEach(([deg, len, i]) => {
+      const a = THREE.MathUtils.degToRad(deg), L = len*w*0.92;
+      addSpark(new THREE.Vector3(cx + side*(w*0.36 + Math.cos(a)*L), cy + Math.sin(a)*L + 0.16 - i*0.085, zw + 0.55),
+        0.40, i*1.7 + side, false);
+    });
+  // rantai
+  chainPaths.forEach((c, k) => [0.18, 0.55].forEach((u, j) => {
+    const q = c.curve.getPointAt(u); q.z += 0.09;
+    addSpark(q, 0.32, k*1.9 + j*2.4, false);
+  }));
+}
+
+function updateSparks(clock, lit){
+  sparks.forEach(({ star, glow, size, ph }) => {
+    const f = Math.pow(Math.max(0, Math.sin(clock*2.1 + ph)), 10);
+    star.scale.setScalar(size*(0.35 + 0.65*f));
+    star.material.opacity = lit*f*0.85;
+    glow.scale.setScalar(size*1.9);
+    glow.material.opacity = lit*f*0.20;
+  });
+}
+
+// di tampilan penuh: lampu kecil menyapu nama dan sayap tiap beberapa detik
+function sweepShine(clock, lit){
+  if (!letters || (seq.shine || 0) > 0.01) return;
+  const u = (clock % 4.5)/1.6;
+  if (u >= 1){ shineLight.intensity = 0; return; }
+  shineLight.intensity = Math.sin(u*Math.PI)*4.0*lit;
+  rig.localToWorld(shineLight.position.set(
+    lerp(letters.min.x - 1.1, letters.max.x + 1.1, u), letters.max.y - PIVOT_Y, letters.max.z + 0.85));
 }
 
 /* ---- kilau berjalan di rantai, serta bara merah melayang ---- */
@@ -1164,7 +1295,7 @@ scene.add(embers);
 function updateShine(t, clock, lit){
   const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
   chainPaths.forEach((c, i) => {
-    c.glint.position.copy(c.curve.getPointAt((clock*0.16 + i*0.5) % 1));
+    c.glint.position.copy(c.curve.getPointAt((clock*0.10 + i*0.27) % 1));
     c.glint.position.z += 0.08;
     c.glint.scale.setScalar(0.14 + flash(i*1.6)*0.34);
     c.glint.material.opacity = lit * (0.25 + 0.75*flash(i*1.6));
@@ -1257,17 +1388,20 @@ function buildHalo(box){
   gyro.forEach(g => sigil.add(g));
   sigil.position.set(cx, cy - 0.22, box.min.z - 0.55);
   sigilHolder.add(sigil);
+  haloRig.children.filter(o => o.userData.chain).forEach(o => haloRig.remove(o));
+  const wrist = wristInfo(box);
+  for (const side of [-1, 1]) for (const up of [1, -1]){
+    const chain = cornerChain(side, up, w, cx, cy, box.min.z - 0.35, wrist), glint = makeGlint();
+    chain.mesh.userData.chain = glint.userData.chain = true;
+    haloRig.add(chain.mesh, glint);
+    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
+  }
+  buildSparks(w, cx, cy, box.min.z - 0.35);
   wings = [1, -1].map(side => {
     const g = new THREE.Group();
     g.position.set(cx + side*w*0.36, cy, box.min.z - 0.35);
     g.scale.x = side;
     g.add(buildWing(w));
-    // dua rantai per sayap: satu di pangkal, satu di bagian luar
-    [[0.21, 0.05, 0.70, 0.48, 1.5, -0.30], [0.43, 0.24, 0.86, 0.66, 1.5, 0.25]].forEach(shape => {
-      const chain = buildChain(w, shape), glint = makeGlint();
-      g.add(chain.mesh, glint);
-      chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
-    });
     wingPair.add(g);
     return { g, side };
   });
@@ -1286,6 +1420,7 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   sigilHolder.visible = CONFIG.sigil;
   wingPair.visible = CONFIG.wings;
   chainPaths.forEach(c => { c.mesh.visible = c.glint.visible = CONFIG.chains; });
+  updateSparks(clock, lit);
   if (sigil){
     sigil.rotation.z = clock*0.12;
     const [g1, g2] = sigil.userData.gyro;
@@ -1295,7 +1430,7 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   }
   wings.forEach(({ g, side }) => {
     g.scale.set(side*enter, enter, 1);
-    g.rotation.y = -side*(0.16 + Math.sin(clock*1.15)*0.30);
+    g.rotation.y = -side*(0.16 + Math.sin(clock*0.8)*0.13);
     g.rotation.z = side*Math.sin(clock*1.15 - 0.6)*0.035;
   });
 
@@ -1303,8 +1438,8 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
 
 function updateDecor(t, clock, s, film, sunGlint){
   const enter = easeOutCubic(range(t, 0.6, 2.8));
-  const leave = film ? easeInOut(range(t, 16.0, 17.4)) : 0;
-  const body = film ? 1 - smooth(range(t, 16.4, 17.45)) : 1;
+  const leave = film ? easeInOut(range(t, 25.0, 26.4)) : 0;
+  const body = film ? 1 - smooth(range(t, 25.4, 26.45)) : 1;
   const lit = smooth(range(t, 0, 2.2)) * body;
   for (const m of [chainMat]){
     m.color.copy(m.userData.color).multiplyScalar(body);
@@ -1411,46 +1546,53 @@ function setShine(k, at, clock, spread, size){
   });
 }
 
-const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+// bobot sorotan: 0 = tampilan penuh, 1 = kamera dekat
+const ease5 = v => v*v*v*(v*(v*6 - 15) + 10);
+const shotWeight = t => t < 0 || !CONFIG.closeup ? 0 : ease5(range(t, 3.2, 4.8)) * (1 - ease5(range(t, 24.0, 25.4)));
+
+// [detik, titik sorot, jarak, sudut, tinggi]  L0..L5 = B E R L I N, C1/C2 = cincin, D = tetesan bawah
+const SHOTS = [
+  [ 4.8, 'L0', 3.4, -0.22, -0.10], [ 5.6, 'L0', 3.3, -0.20, -0.10],   // huruf B
+  [10.4, 'L5', 3.3,  0.18, -0.10], [11.0, 'L5', 3.3,  0.18, -0.10],   // geser pelan sampai N
+  [12.8, 'L2', 3.1,  0.02, -0.05], [13.6, 'L2', 3.0,  0.00, -0.05],   // balik ke R
+  [16.0, 'C1', 2.6,  0.20,  0.15], [17.2, 'C1', 2.4,  0.16,  0.12],   // turun ke cincin pertama
+  [18.4, 'C2', 2.5, -0.06,  0.12], [19.6, 'C2', 2.3, -0.10,  0.10],   // cincin kedua
+  [22.4, 'D',  3.2, -0.16,  0.15], [25.4, 'D',  3.0, -0.10,  0.12]    // turun sampai tetesan
+];
+const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3(), keyB = new THREE.Vector3();
+function shotPoint(name, out){
+  if (name[0] === 'L'){
+    out.set(lerp(letters.min.x, letters.max.x, (+name[1] + 0.5)/6), (letters.min.y + letters.max.y)/2 - PIVOT_Y, letters.max.z);
+  } else if (name[0] === 'C'){
+    out.copy(flow.rings[+name[1] - 1]);
+  } else {
+    out.set(0, 0, 0);
+    flow.bottomEnds.forEach(v => out.add(v));
+    out.divideScalar(flow.bottomEnds.length); out.y -= 0.2;
+  }
+  return out;
+}
 function applyShots(t, clock){
-  const swap = smooth(range(t, 8.2, 9.6));
-  const kText = smooth(range(t, 3.4, 4.4)) * (1 - swap);
-  const kHand = swap * (1 - smooth(range(t, 13.9, 15.0)));
-  const base = 1 - kText - kHand;
-  if (!CONFIG.closeup || !flow || !letters || base > 0.999) return setShine(0);
+  const k = shotWeight(t);
+  if (k <= 0 || !flow || !letters) return setShine(0);
   rig.updateMatrixWorld(true);
-  camPos.copy(camera.position).multiplyScalar(base);
-  camLook.copy(controls.target).multiplyScalar(base);
-  const add = (look, angle, lift, dist, k) => {
-    shotPos.set(Math.sin(angle)*dist, lift, Math.cos(angle)*dist).add(look);
-    camPos.addScaledVector(shotPos, k);
-    camLook.addScaledVector(look, k);
-  };
-  if (kText > 0){   // berhenti sebentar di tiap huruf: B, E, R, L, I, N
-    const u = range(t, 4.4, 8.2)*5, i = Math.min(4, Math.floor(u));
-    const x = lerp(letters.min.x, letters.max.x, (i + smooth(clamp01((u - i - 0.3)/0.7)) + 0.5)/6);
-    rig.localToWorld(shotLook.set(x, (letters.min.y + letters.max.y)/2 - PIVOT_Y, letters.max.z));
-    add(shotLook, lerp(-0.30, 0.30, range(t, 3.4, 8.8)), -0.15, 3.3, kText);
-    setShine(kText, shotLook, clock, 0.36, 0.55);
-  }
-  if (kHand > 0){   // ujung jari -> cincin (berhenti sebentar) -> turun sampai bawah
-    const start = flow.path.getPointAt(0);
-    const down = smooth(range(t, 9.6, 10.9)), rest = easeInOut(range(t, 12.1, 13.9));
-    tmpA.copy(start); tmpA.y += lerp(0.95, 0.08, down);
-    flow.path.getPointAt(rest, tmpB); tmpB.y += 0.08*(1 - rest);
-    rig.localToWorld(shotLook.copy(rest > 0 ? tmpB : tmpA));
-    const push = smooth(range(t, 10.9, 12.1)) * (1 - rest);
-    add(shotLook, lerp(0.40, -0.28, range(t, 8.8, 14.5)), 0.25, 3.1 - push*0.45, kHand);
-    const kRing = kHand * smooth(range(t, 10.3, 11.0)) * (1 - smooth(range(t, 12.2, 12.9)));
-    if (kText <= 0 || kRing > 0) setShine(kRing, shotLook, clock, 0.13, 0.30);
-  }
-  camera.position.copy(camPos);
-  camera.lookAt(camLook);
+  let i = 0;
+  while (i < SHOTS.length - 2 && t > SHOTS[i+1][0]) i++;
+  const a = SHOTS[i], b = SHOTS[i+1], u = ease5(range(t, a[0], b[0]));
+  rig.localToWorld(shotPoint(a[1], shotLook).lerp(shotPoint(b[1], keyB), u));
+  const dist = lerp(a[2], b[2], u), angle = lerp(a[3], b[3], u);
+  shotPos.set(Math.sin(angle)*dist, lerp(a[4], b[4], u), Math.cos(angle)*dist).add(shotLook);
+  camera.position.lerp(shotPos, k);
+  camera.lookAt(shotPos.copy(controls.target).lerp(shotLook, k));
+
+  const onName = smooth(range(t, 4.4, 5.2)) * (1 - smooth(range(t, 13.4, 14.2)));
+  const onRing = smooth(range(t, 15.4, 16.2)) * (1 - smooth(range(t, 19.6, 20.5)));
+  if (onName > 0) setShine(onName, shotLook, clock, 0.36, 0.55);
+  else setShine(onRing, shotLook, clock, 0.12, 0.26);
 }
 
 function replay(){
-  Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, pulseAt: -99 });
+  Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, wet: false, pulseAt: -99 });
   resetFlow();
   controls.reset(); seq.dolly = 1; seq.camBase = null;
   if (!audio.paused) audio.currentTime = 0;
@@ -1468,33 +1610,39 @@ function update(dt){
 
   const intro = range(t, 0, 2.2);
   const level = smooth(intro);
-  const sink = film ? easeInOut(range(t, 16.15, 17.85)) : 0;
-  const eclipse = film ? smooth(range(t, 16.0, 17.65)) : 0;
+  const sink = film ? easeInOut(range(t, 25.15, 26.85)) : 0;
+  const eclipse = film ? smooth(range(t, 25.0, 26.65)) : 0;
   const warm = smooth(range(t, 3.2, 4.8));
 
+  if (film && !seq.wet && t >= 22.0){ seq.wet = true; burst(20); }
   if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
-  if (film && !seq.heavy && t >= 16.0){ seq.heavy = true; burst(26); }
+  if (film && !seq.heavy && t >= 25.0){ seq.heavy = true; burst(26); }
   const age = t - seq.pulseAt;
   const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
 
   const s = Math.sin(clock * Math.PI * 2 / CONFIG.swayPeriod);
   const sunGlint = clamp01(warm * 0.52 + Math.max(0, s) * 0.42);
 
-  rig.rotation.y = s * THREE.MathUtils.degToRad(10);
-  rig.rotation.z = -s * THREE.MathUtils.degToRad(2.5);
+  const calm = film ? 1 - 0.8*shotWeight(t) : 1;
+  rig.rotation.y = s * THREE.MathUtils.degToRad(8) * calm;
+  rig.rotation.z = -s * THREE.MathUtils.degToRad(2) * calm;
   const float = Math.sin(clock * 1.25) * 0.035;
   rig.position.y = PIVOT_Y + float - (1 - easeOutCubic(intro)) * 3.6 - sink * 4.3;
 
   let dolly = lerp(1.16, 1, easeOutCubic(intro));
-  if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 16, 18)));
+  if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 25, 27)));
   if (seq.camBase) camera.position.copy(seq.camBase);   // lepas sorotan frame sebelumnya
   camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
-  camera.position.x = Math.sin(clock * 0.75) * 0.55;
-  camera.position.y = Math.cos(clock * 0.55) * 0.16;
+  camera.position.x = Math.sin(clock * 0.40) * 0.35;
+  camera.position.y = Math.cos(clock * 0.30) * 0.10;
   seq.dolly = dolly;
   controls.update();
   seq.camBase = (seq.camBase || new THREE.Vector3()).copy(camera.position);
   applyShots(film ? t : -1, clock);
+  sweepShine(clock, smooth(range(t, 2.2, 3.0)) * (film ? 1 - smooth(range(t, 25, 26)) : 1));
+  shared.uClose.value = film ? shotWeight(t) : 0;
+  grain.uniforms.uSplat.value = film ? range(t, 22.6, 22.75) * (1 - smooth(range(t, 23.9, 25.0))) : 0;
+  grain.uniforms.uSlide.value = range(t, 22.6, 25.0);
 
   shared.uTime.value = clock;
   shared.uSway.value = s;
@@ -1506,8 +1654,8 @@ function update(dt){
   shared.uSunGlint.value = sunGlint;
   updateClouds(clock, s, level, warm, eclipse, sink);
 
-  const body = film ? 1 - smooth(range(t, 16.4, 17.45)) : 1;
-  const rimOut = film ? 1 - smooth(range(t, 17.35, 17.85)) : 1;
+  const body = film ? 1 - smooth(range(t, 25.4, 26.45)) : 1;
+  const rimOut = film ? 1 - smooth(range(t, 26.35, 26.85)) : 1;
   fx.uBody.value = body * (0.1 + 0.9*level);
   fx.uRim.value = (0.95 + eclipse*1.4) * level * rimOut;
   fx.uSun.value = sunGlint * body;
@@ -1533,15 +1681,15 @@ function update(dt){
     mat.clearcoat = Math.max(0.001, body);
   }
 
-  const dripping = t >= 2.2 && (!film || t < 16.35);
+  const dripping = t >= 2.2 && (!film || t < 25.35);
   updateBlood(step, dripping, t);
   updateDecor(t, clock, s, film, sunGlint);
-  if (flow) flow.group.visible = !(film && t > 17.45);
+  if (flow) flow.group.visible = !(film && t > 26.45);
 
   bloom.strength = 0.13 + sunGlint * 0.09 + (seq.shine || 0) * 0.07;
   shared.uFlare.value = CONFIG.flare * level * (1 - eclipse);
 
-  const starAlpha = smooth(range(t, 1.0, 2.4)) * (film ? 1 - smooth(range(t, 16, 17.2)) : 1);
+  const starAlpha = smooth(range(t, 1.0, 2.4)) * (film ? 1 - smooth(range(t, 25, 26.2)) : 1);
   stars3D.forEach(st => {
     const tw = 0.88 + 0.12 * Math.sin(clock * 2.1 + st.ph) + bass * 0.35 + pulse * 0.25;
     st.group.visible = starAlpha > 0.01;
@@ -1561,13 +1709,13 @@ function update(dt){
     );
   });
 
-  $('endTitle').style.opacity = film ? smooth(range(t, 17.2, 17.55)) * (1 - smooth(range(t, 17.65, 18))) : 0;
+  $('endTitle').style.opacity = film ? smooth(range(t, 26.2, 26.55)) * (1 - smooth(range(t, 26.65, 27))) : 0;
   grain.uniforms.uTime.value = clock;
-  grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 17.7, 17.95)) : 1;
+  grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 26.7, 26.95)) : 1;
 
   $('bar').style.transform = `scaleX(${film ? t / DURATION : 1})`;
-  $('time').textContent = film ? `${t.toFixed(1).padStart(4, '0')} / 18.0` : `${t.toFixed(1)}s`;
-  $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 16 ? 'SHOWCASE' : t < 18 ? 'ABYSSAL SINK' : 'SELESAI';
+  $('time').textContent = film ? `${t.toFixed(1).padStart(4, '0')} / 27.0` : `${t.toFixed(1)}s`;
+  $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 25 ? 'SHOWCASE' : t < 27 ? 'ABYSSAL SINK' : 'SELESAI';
 }
 
 /* ============ EXPORT VIDEO 1080p HD 60FPS CFR (WEBCODECS + FALLBACK REALTIME) ============ */
@@ -1772,7 +1920,7 @@ async function runExport() {
       };
     });
 
-    recSub.textContent = 'Merekam Real-Time 720p (18 Detik)...';
+    recSub.textContent = 'Merekam Real-Time 720p (27 Detik)...';
     seq.mode = '11s';
     replay();
     update(0);
@@ -1858,9 +2006,9 @@ $('bReplay').onclick = () => { replay(); hideUI(); };
 $('bPause').onclick = () => { seq.paused = !seq.paused; $('bPause').textContent = seq.paused ? 'Lanjut' : 'Pause'; };
 $('bMode').onclick = () => {
   seq.mode = seq.mode === '11s' ? 'loop' : '11s';
-  $('bMode').textContent = seq.mode === '11s' ? 'Mode: 18s' : 'Mode: Loop Bebas';
+  $('bMode').textContent = seq.mode === '11s' ? 'Mode: 27s' : 'Mode: Loop Bebas';
   if (seq.mode === '11s') replay();
-  else if (seq.t > 16) { seq.t = 2.2; seq.pulsed = true; }
+  else if (seq.t > 25) { seq.t = 2.2; seq.pulsed = true; }
 };
 $('bMusic').onclick = toggleMusic;
 $('bExport').onclick = exportVideo60FPS;
