@@ -137,6 +137,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ============ PENGATURAN KOMPOSISI ============ */
 const CONFIG = {
@@ -155,6 +156,9 @@ const CONFIG = {
   rotY: 0,
   chains: true,
   wire: true,
+  wings: true,
+  sigil: true,
+  closeup: true,
 };
 const DURATION = 11;
 const FOV = 30, CAM_Z = 10;
@@ -234,7 +238,7 @@ const under    = new THREE.DirectionalLight('#ff301a', 0.92); under.position.set
 const sun      = new THREE.DirectionalLight('#ffe4c4', 2.15); sun.position.set(6, 6.8, 4.2);
 scene.add(hemi, key, rimRight, rimLeft, under, sun);
 
-/* ============ LATAR LANGIT MERAH, PELANGI HALUS & MATAHARI SILAU HANGAT ============ */
+/* ============ LATAR LANGIT MERAH & MATAHARI SILAU BERBINTANG ============ */
 const quadGeo = new THREE.PlaneGeometry(2, 2);
 const quadVert = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const noiseGLSL = `
@@ -279,26 +283,20 @@ const bgMat = new THREE.ShaderMaterial({
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
 
-      vec2 src = vec2(uAspect*0.47 + uSway*0.06, 1.04);
+      // matahari di kanan atas: inti putih, sinar tajam panjang, ujungnya merah hangat
+      vec2 src = vec2(uAspect*0.355 + uSway*0.015, 0.855);
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
-      float rays = pow(0.5 + 0.5*sin(a*16.0 + uSway*2.0 + uTime*0.28), 3.6)
-                 + 0.65*pow(0.5 + 0.5*sin(a*29.0 - uTime*0.4 + 1.6), 6.0);
-      float sunBoost = 0.92 + uSunGlint * 0.58;
-      vec3 sunGlow = vec3(1.0,0.88,0.74) * sunBoost * (rays*0.24*exp(-r*1.12) + exp(-r*r*4.6)*0.56 + exp(-r*r*22.0)*0.48);
+      float spin = uSway*0.10 + uTime*0.035;
+      float longRay = pow(abs(cos((a + spin)*4.0)), 220.0) * exp(-r*2.1);
+      float midRay  = pow(abs(cos((a - spin*0.7)*7.0 + 0.9)), 90.0) * exp(-r*3.6);
+      float thinRay = pow(abs(cos((a + spin*0.4)*19.0 + 2.1)), 40.0) * exp(-r*5.0);
+      float twinkle = 0.90 + 0.10*sin(uTime*2.3);
+      float boost = (0.85 + uSunGlint*0.55) * twinkle;
+      float glow = exp(-r*r*1400.0)*1.6 + exp(-r*r*120.0)*0.75 + exp(-r*r*9.0)*0.30;
+      vec3 rayCol = mix(vec3(1.0, 0.42, 0.26), vec3(1.0, 0.96, 0.92), exp(-r*4.0));
+      vec3 light = rayCol * boost * (glow + longRay*1.05 + midRay*0.60 + thinRay*0.28);
 
-      vec2 arcCenter = vec2(0.26 + uSway*0.03, 0.34);
-      float arcDist = length((p - arcCenter) * vec2(0.86, 1.0));
-      float band = (arcDist - 0.90) * 12.5;
-      vec3 rainbow = vec3(
-        exp(-pow(band - 1.15, 2.0)) * 0.95,
-        exp(-pow(band - 0.10, 2.0)) * 0.80 + exp(-pow(band - 0.70, 2.0)) * 0.42,
-        exp(-pow(band + 0.95, 2.0)) * 0.92
-      );
-      float leftMask = smoothstep(-0.06, -0.58, p.x) * smoothstep(0.02, 0.24, y) * smoothstep(0.98, 0.52, y);
-      float rainbowVis = mix(1.0, 0.32, uWarm);
-      vec3 light = sunGlow + rainbow * 0.36 * leftMask * rainbowVis;
-
-      col = 1.0 - (1.0 - col)*(1.0 - clamp(light*uFlare, 0.0, 0.88));
+      col = 1.0 - (1.0 - col)*(1.0 - clamp(light*uFlare, 0.0, 0.97));
       gl_FragColor = vec4(pow(max(col, 0.0), vec3(2.2)), 1.0);
     }`
 });
@@ -955,6 +953,7 @@ function buildFlow(srcLocal, tipLocal){
   });
 
   flow = {
+    ringAt: main[Math.floor((main.length-1)*0.18)].p.clone().applyMatrix4(toLocal),
     group, streams, src, end, bottomEnds, bottomBuds, load: bottomEnds.map(() => 0.5),
     handX: (wristX - (full.min.x + full.max.x)/2), r0, bud, splash, splashCore, box: full,
     timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
@@ -1208,6 +1207,123 @@ function updateShine(t, clock, lit){
   embers.material.opacity = lit * 0.85;
 }
 
+/* ---- sayap chrome berduri & lingkaran sigil ---- */
+const wingMat  = metal('#9a9aaa', 0.12, 1.55);
+const sigilMat = metal('#c4c4d0', 0.07, 1.90);
+// gabungkan banyak bentuk jadi satu mesh supaya ringan
+function joined(parts, mat){
+  const flat = parts.map(g => g.index ? g.toNonIndexed() : g);
+  return new THREE.Mesh(mergeGeometries(flat), mat);
+}
+function spike(x, y, angle, len, rad){
+  const g = new THREE.ConeGeometry(rad, len, 6);
+  g.translate(0, len/2, 0); g.rotateZ(angle - Math.PI/2); g.translate(x, y, 0);
+  return g;
+}
+
+function buildWing(w){
+  const parts = [];
+  const deg = [34, 20, 7, -6, -19, -32];
+  const lens = [0.33, 0.45, 0.43, 0.37, 0.30, 0.23];
+  deg.forEach((d, i) => {
+    const L = lens[i]*w, a = THREE.MathUtils.degToRad(d), hw = 0.11 - i*0.008, hook = L*0.16;
+    const sh = new THREE.Shape();
+    sh.moveTo(0, -hw);
+    sh.quadraticCurveTo(L*0.58, -hw*2.0, L, hook);
+    sh.quadraticCurveTo(L*0.55, hw*0.6, 0, hw);
+    sh.closePath();
+    const f = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelThickness: 0.065, bevelSize: 0.032, bevelSegments: 4, curveSegments: 20 });
+    const y = 0.16 - i*0.085, z = -i*0.07;
+    // ujung bulu melengkung ke arah kamera supaya ada kedalaman
+    const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2);
+    const pos = f.attributes.position;
+    for (let v = 0; v < pos.count; v++) pos.setZ(v, pos.getZ(v) + bend(pos.getX(v)));
+    f.computeVertexNormals();
+    f.rotateZ(a); f.translate(0, y, z);
+    parts.push(f);
+    // tulang tengah yang menonjol, menangkap cahaya
+    const rib = new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 0.97].map(u =>
+      new THREE.Vector3(L*u, hook*u*u - hw*0.45*Math.sin(u*Math.PI), bend(L*u) + 0.15)));
+    const r = new THREE.TubeGeometry(rib, 24, 0.024, 6, false);
+    r.rotateZ(a); r.translate(0, y, z);
+    parts.push(r);
+    for (const k of [0.34, 0.60]){   // duri di sisi atas bulu
+      const bx = Math.cos(a)*L*k, by = y + Math.sin(a)*L*k;
+      const t = spike(bx, by, a + 0.95, 0.27 - i*0.018, 0.034); t.translate(0, 0, z + bend(L*k) + 0.05);
+      parts.push(t);
+    }
+  });
+  return joined(parts, wingMat);
+}
+
+function buildSigil(R){
+  const parts = [new THREE.TorusGeometry(R, 0.055, 14, 96), new THREE.TorusGeometry(R*0.80, 0.022, 10, 96)];
+  for (let i = 0; i < 8; i++){
+    const a = i/8*Math.PI*2, main = i % 2 === 0;
+    parts.push(spike(Math.cos(a)*R, Math.sin(a)*R, a, main ? 0.36 : 0.20, main ? 0.045 : 0.028));
+    parts.push(spike(Math.cos(a)*R*0.86, Math.sin(a)*R*0.86, a + Math.PI, main ? 0.30 : 0.16, 0.022));
+  }
+  for (let i = 0; i < 32; i++){
+    const a = (i + 0.5)/32*Math.PI*2;
+    const b = new THREE.BoxGeometry(0.075, 0.014, 0.014);
+    b.translate(R*0.93, 0, 0); b.rotateZ(a); parts.push(b);
+  }
+  return joined(parts, sigilMat);
+}
+
+const haloRig = new THREE.Group(), sigilHolder = new THREE.Group(), wingPair = new THREE.Group();
+haloRig.add(sigilHolder, wingPair);
+scene.add(haloRig);
+let wings = [], sigil = null;
+
+function buildHalo(box){
+  wingPair.clear(); sigilHolder.clear();
+  const w = box.max.x - box.min.x;
+  const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y;
+  sigil = buildSigil(w*0.205);
+  const gyro = [[1.14, 0.040], [0.98, 0.032]].map(([k, tube]) =>
+    new THREE.Mesh(new THREE.TorusGeometry(w*0.205*k, tube, 12, 96), sigilMat));
+  sigil.userData.gyro = gyro;
+  gyro.forEach(g => sigil.add(g));
+  sigil.position.set(cx, cy - 0.22, box.min.z - 0.55);
+  sigilHolder.add(sigil);
+  wings = [1, -1].map(side => {
+    const g = new THREE.Group();
+    g.position.set(cx + side*w*0.36, cy, box.min.z - 0.35);
+    g.scale.x = side;
+    g.add(buildWing(w));
+    wingPair.add(g);
+    return { g, side };
+  });
+}
+
+function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
+  for (const m of [wingMat, sigilMat]){
+    m.color.copy(m.userData.color).multiplyScalar(body);
+    m.envMapIntensity = m.userData.env * lit * (1 + sunGlint*0.6);
+    if (m.envMapRotation) m.envMapRotation.set(0, s*0.6, 0);
+    m.clearcoat = Math.max(0.001, body);
+  }
+  haloRig.visible = body > 0.01 && enter > 0.01;
+  haloRig.position.copy(rig.position);
+  haloRig.rotation.copy(rig.rotation);
+  sigilHolder.visible = CONFIG.sigil;
+  wingPair.visible = CONFIG.wings;
+  if (sigil){
+    sigil.rotation.z = clock*0.12;
+    const [g1, g2] = sigil.userData.gyro;
+    g1.rotation.set(Math.sin(clock*0.9)*0.45, Math.cos(clock*0.7)*0.45, 0);
+    g2.rotation.set(Math.cos(clock*0.8 + 1)*0.40, Math.sin(clock*1.1)*0.40, 0);
+    sigil.scale.setScalar(0.4 + 0.6*enter);
+  }
+  wings.forEach(({ g, side }) => {
+    g.scale.set(side*enter, enter, 1);
+    g.rotation.y = -side*(0.16 + Math.sin(clock*1.15)*0.30);
+    g.rotation.z = side*Math.sin(clock*1.15 - 0.6)*0.035;
+  });
+
+}
+
 function updateDecor(t, clock, s, film, sunGlint){
   const enter = easeOutCubic(range(t, 0.6, 2.8));
   const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
@@ -1229,6 +1345,7 @@ function updateDecor(t, clock, s, film, sunGlint){
   wireRig.position.copy(rig.position);
   wireRig.rotation.copy(rig.rotation);
   updateShine(t, clock, lit);
+  updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit);
 }
 
 /* ============ AUDIO ============ */
@@ -1272,10 +1389,39 @@ function readBass(){
 /* ============ TIMELINE ============ */
 const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, exporting: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
 
+/* ---- sorotan kamera: teks BERLIN (dtk 3.2-5.6) lalu cincin (dtk 5.6-8.2) ---- */
+const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+function applyShots(t){
+  const swap = smooth(range(t, 5.2, 6.2));
+  const kText = smooth(range(t, 3.0, 4.0)) * (1 - swap);
+  const kRing = swap * (1 - smooth(range(t, 7.9, 8.9)));
+  const base = 1 - kText - kRing;
+  if (!CONFIG.closeup || !flow || base > 0.999) return;
+  rig.updateMatrixWorld(true);
+  camPos.copy(camera.position).multiplyScalar(base);
+  camLook.copy(controls.target).multiplyScalar(base);
+  const box = flow.box, w = box.max.x - box.min.x;
+  const add = (look, angle, lift, dist, k) => {
+    shotPos.set(Math.sin(angle)*dist, lift, Math.cos(angle)*dist).add(look);
+    camPos.addScaledVector(shotPos, k);
+    camLook.addScaledVector(look, k);
+  };
+  if (kText > 0){   // teks: berputar pelan dari kiri ke kanan
+    rig.localToWorld(shotLook.set((box.min.x + box.max.x)/2, box.max.y - w*0.21 - PIVOT_Y, box.max.z*0.4));
+    add(shotLook, lerp(-0.42, 0.34, range(t, 3.0, 6.2)), -0.25, w*1.28, kText);
+  }
+  if (kRing > 0){   // cincin: mendekat dari kanan ke kiri
+    rig.localToWorld(shotLook.copy(flow.ringAt));
+    add(shotLook, lerp(0.50, -0.30, range(t, 5.2, 8.9)), 0.30, lerp(4.1, 3.3, range(t, 5.6, 8.2)), kRing);
+  }
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+}
+
 function replay(){
   Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, pulseAt: -99 });
   resetFlow();
-  controls.reset(); seq.dolly = 1;
+  controls.reset(); seq.dolly = 1; seq.camBase = null;
   if (!audio.paused) audio.currentTime = 0;
   $('bPause').textContent = 'Pause';
 }
@@ -1310,11 +1456,14 @@ function update(dt){
 
   let dolly = lerp(1.16, 1, easeOutCubic(intro));
   if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 9, 11)));
+  if (seq.camBase) camera.position.copy(seq.camBase);   // lepas sorotan frame sebelumnya
   camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
-  camera.position.x = Math.sin(clock * 0.85) * 0.03;
-  camera.position.y = Math.cos(clock * 0.65) * 0.02;
+  camera.position.x = Math.sin(clock * 0.75) * 0.55;
+  camera.position.y = Math.cos(clock * 0.55) * 0.16;
   seq.dolly = dolly;
   controls.update();
+  seq.camBase = (seq.camBase || new THREE.Vector3()).copy(camera.position);
+  if (film) applyShots(t);
 
   shared.uTime.value = clock;
   shared.uSway.value = s;
@@ -1797,7 +1946,7 @@ async function onModel(gltf){
     toast('Efek darah gagal: ' + err.message, 8000);
   }
 
-  if (flow) buildWire(flow.box);
+  if (flow){ buildWire(flow.box); buildHalo(flow.box); }
 
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
