@@ -842,7 +842,7 @@ function findTip(surf, x, y, unit){
 
 function makeStream(pts, r0, phase, start, dur){
   if (pts.length < 4) return null;
-  for (let pass = 0; pass < 3; pass++)
+  for (let pass = 0; pass < 9; pass++)
     for (let i = 1; i < pts.length - 1; i++){
       pts[i].p.x = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
       pts[i].p.z = Math.max(pts[i].p.z, (pts[i-1].p.z + 2*pts[i].p.z + pts[i+1].p.z) / 4);
@@ -851,7 +851,7 @@ function makeStream(pts, r0, phase, start, dur){
   const seg = Math.min(360, pts.length*3), radial = 12;
   const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
   const pos = geo.attributes.position, v = new THREE.Vector3(), center = new THREE.Vector3();
-  const radiusAt = u => r0 * (1.28 - 0.45*u) * (1 + 0.28*Math.sin(u*27 + phase) + 0.14*Math.sin(u*67 + phase*3));
+  const radiusAt = u => r0 * (1.15 - 0.40*u) * (1 + 0.06*Math.sin(u*21 + phase));
   for (let j = 0; j <= seg; j++){
     const u = j/seg, n = pts[Math.round(u*(pts.length-1))].n;
     curve.getPointAt(u, center);
@@ -1013,7 +1013,7 @@ function updateBlood(dt, dripping, t){
     s.curve.getPointAt(u, s.head.position);
     s.curve.getTangentAt(u, tan);
     s.head.quaternion.setFromUnitVectors(UP, tan);
-    s.head.scale.set(r*1.5, r*2.4, r*0.82);
+    s.head.scale.set(r*1.08, r*1.7, r*0.62);
   });
 
   if (dripping){
@@ -1023,11 +1023,11 @@ function updateBlood(dt, dripping, t){
       flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.75, 1.10);
       if (flow.queue > 0){ flow.queue--; spawnBead(); }
     }
-    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.32, 0.65); }
+    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.9, 1.5); }
   }
   const grow = 1 - clamp01(flow.timer / flow.period);
   bud.visible = dripping;
-  bud.scale.set(r0*(0.85 + grow*0.95), r0*(0.8 + grow*2.1), r0*(0.85 + grow*0.95));
+  bud.scale.set(r0*(0.70 + grow*0.45), r0*(0.8 + grow*1.6), r0*(0.70 + grow*0.45));
   bud.position.copy(flow.src); bud.position.y -= r0*grow*1.15;
 
   flow.hit = Math.max(0, flow.hit - dt*2.5);
@@ -1041,9 +1041,10 @@ function updateBlood(dt, dripping, t){
   });
 
   const wet = smooth(range(t, 2.45, 3.3));
-  splash.visible = splashCore.visible = wet > 0;
+  splash.visible = wet > 0;
+  splashCore.visible = false;
   const sp = r0 * wet * (1 + flow.hit*0.38);
-  splash.scale.set(sp*2.4, sp*2.1, sp*0.52);
+  splash.scale.set(sp*1.25, sp*1.25, sp*0.35);
   splashCore.scale.set(sp*1.5, sp*1.35, sp*0.65);
 
   flow.beads.forEach(d => {
@@ -1058,7 +1059,7 @@ function updateBlood(dt, dripping, t){
     d.s.curve.getTangentAt(d.u, tan);
     d.m.quaternion.setFromUnitVectors(UP, tan);
     const r = d.s.radiusAt(d.u) * d.k;
-    d.m.scale.set(r*1.2, r*2.5, r*0.70);
+    d.m.scale.set(r*0.95, r*2.0, r*0.55);
   });
 
   // tetesan bawah hanya terbentuk dari aliran atas yang sudah sampai di ujungnya
@@ -1106,53 +1107,94 @@ const metal = (color, roughness, env) => {
 const chainMat = metal('#c8c8d4', 0.08, 1.85);
 const wireMat  = metal('#a4a4b2', 0.11, 1.75);
 
-const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 10, 24);
-const chains = [
-  [-4.05, -1.0, 17, 0.0], [-4.55, -2.2, 12, 1.9], [4.1, -1.1, 14, 3.4], [4.65, -2.3, 19, 5.0],
-].map(([x, z, count, ph]) => {
-  const g = new THREE.Group();
-  for (let i = 0; i < count; i++){
-    const link = new THREE.Mesh(linkGeo, chainMat);
-    link.position.y = -i*0.23;
-    link.scale.set(0.85, 1.4, 1);
-    link.rotation.y = i % 2 ? Math.PI*0.44 : -0.1;
-    g.add(link);
+const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 8, 18);
+const chainPaths = [];   // { curve, glint }
+
+// rantai dalam koordinat sayap kanan (sayap kiri otomatis tercermin)
+function buildChain(w){
+  const xa = w*0.23, xb = w*0.07, yc = 0.08, pts = [];
+  const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2);
+  pts.push(new THREE.Vector3(xa - 0.30, 3.3, 0.05), new THREE.Vector3(xa - 0.08, 1.7, 0.12));
+  const turns = 1.5;
+  for (let i = 0; i <= 36; i++){
+    const u = i/36, x = lerp(xa, xb, u), a = Math.PI/2 - u*turns*Math.PI*2, ry = lerp(0.70, 0.48, u);
+    pts.push(new THREE.Vector3(x, yc + Math.sin(a)*ry, bend(x) + 0.05 + Math.cos(a)*0.36));
   }
-  decor.add(g);
-  return { g, x, z, ph, top: 3.55 };
-});
+  pts.push(new THREE.Vector3(xb - 0.04, yc - 0.85, bend(xb) + 0.08), new THREE.Vector3(xb - 0.06, yc - 1.25, bend(xb) + 0.06));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const n = Math.floor(curve.getLength()/0.165), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+  const parts = [];
+  for (let i = 0; i <= n; i++){
+    const g = linkGeo.clone();
+    g.scale(0.72, 1.05, 0.72);
+    g.rotateY(i % 2 ? Math.PI/2 : 0);   // mata rantai selang-seling tegak lurus
+    g.applyQuaternion(q.setFromUnitVectors(Y, curve.getTangentAt(i/n)));
+    const p = curve.getPointAt(i/n);
+    g.translate(p.x, p.y, p.z);
+    parts.push(g);
+  }
+  return { mesh: joined(parts, chainMat), curve };
+}
 
 let wireAt = null;
 const wireGlints = [];
+// kotak huruf: irisan paling atas yang lebar (tangan di bawahnya jauh lebih sempit)
+function letterBox(box){
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y, N = 80, step = h/N;
+  const rows = Array.from({ length: N }, () => []);
+  sampleVertices(model, 20000).forEach(v => rows[Math.min(N-1, Math.max(0, Math.floor((box.max.y - v.y)/step)))].push(v));
+  const used = [];
+  let started = false;
+  for (const row of rows){
+    const xs = row.map(v => v.x);
+    const wide = row.length > 1 && Math.max(...xs) - Math.min(...xs) > w*0.6;
+    if (wide) started = true;
+    if (started && (!wide || used.length*step > w*0.42)) break;
+    if (wide) used.push(row);
+  }
+  const out = new THREE.Box3().setFromPoints(used.flat());
+  if (out.isEmpty() || out.max.y - out.min.y < w*0.10)   // cadangan bila deteksi gagal
+    out.set(new THREE.Vector3(box.min.x, box.max.y - w*0.30, -0.2), new THREE.Vector3(box.max.x, box.max.y, 0.3));
+  return out;
+}
+
 function buildWire(box){
   wireRig.clear();
-  const w = box.max.x - box.min.x;
-  const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y, z = box.min.z - 0.1;
-  const at = a => new THREE.Vector3(
-    cx + Math.cos(a)*w*0.535*(1 + 0.02*Math.sin(a*5)),
-    cy + Math.sin(a)*w*0.205*(1 + 0.07*Math.sin(a*3 + 1)), z);
+  const b = letterBox(box);
+  const cy = (b.min.y + b.max.y)/2 - PIVOT_Y, cz = (b.min.z + b.max.z)/2;
+  const ry = (b.max.y - b.min.y)/2 + 0.07, rz = (b.max.z - b.min.z)/2 + 0.07;
+  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.65);   // penampang agak kotak, pas memeluk huruf
+  const at = u => {
+    const a = u*Math.PI*2*3.5 + 0.6;
+    return new THREE.Vector3(
+      lerp(b.min.x - 0.16, b.max.x + 0.16, u),
+      cy + sq(Math.sin(a))*ry*(1 + 0.05*Math.sin(u*23)),
+      cz + sq(Math.cos(a))*rz);
+  };
   wireAt = at;
   wireRig.add(...wireGlints);
+  const N = 1100;
   [0, Math.PI].forEach(phase => {
-    const pts = Array.from({ length: 360 }, (_, i) => {
-      const a = i/360*Math.PI*2, p = at(a), t = a*46 + phase;
-      p.x += Math.cos(a)*Math.cos(t)*0.026; p.y += Math.sin(a)*Math.cos(t)*0.026; p.z += Math.sin(t)*0.026;
+    const pts = Array.from({ length: N + 1 }, (_, i) => {
+      const u = i/N, p = at(u), tw = u*760 + phase;
+      p.x += Math.cos(tw)*0.022; p.y += Math.sin(tw)*0.022; p.z += Math.sin(tw)*Math.cos(tw)*0.030;
       return p;
     });
-    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 720, 0.015, 6, true), wireMat));
+    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N, 0.013, 5, false), wireMat));
   });
-  const barbGeo = new THREE.ConeGeometry(0.02, 0.19, 6);
-  barbGeo.translate(0, 0.095, 0);
-  for (let i = 0; i < 26; i++){
-    const node = new THREE.Group();
-    node.position.copy(at((i + 0.5)/26*Math.PI*2));
+  const barbGeo = new THREE.ConeGeometry(0.018, 0.15, 6);
+  barbGeo.translate(0, 0.075, 0);
+  const barbs = [];
+  for (let i = 0; i < 44; i++){
+    const q = at((i + 0.5)/44);
     for (let k = 0; k < 4; k++){
-      const barb = new THREE.Mesh(barbGeo, wireMat);
-      barb.rotation.set(k % 2 ? 0.45 : -0.45, 0, k*Math.PI/2 + 0.75 + i);
-      node.add(barb);
+      const g = barbGeo.clone();
+      g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(k % 2 ? 0.5 : -0.5, 0, k*Math.PI/2 + 0.75 + i)));
+      g.translate(q.x, q.y, q.z);
+      barbs.push(g);
     }
-    wireRig.add(node);
   }
+  wireRig.add(joined(barbs, wireMat));
 }
 
 /* ---- kilau berjalan di kawat & rantai, serta bara merah melayang ---- */
@@ -1174,7 +1216,6 @@ const makeGlint = () => new THREE.Sprite(new THREE.SpriteMaterial({
   map: glintTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffd8d8'
 }));
 wireGlints.push(makeGlint(), makeGlint(), makeGlint());
-const chainGlints = chains.map(c => { const g = makeGlint(); c.g.add(g); return g; });
 
 const EMBERS = 80, emberRand = seeded(909);
 const emberBase = Array.from({ length: EMBERS }, () => ({
@@ -1189,16 +1230,15 @@ scene.add(embers);
 function updateShine(t, clock, lit){
   const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
   wireGlints.forEach((g, i) => {
-    if (wireAt){ g.position.copy(wireAt(clock*0.55 + i*Math.PI*2/3)); g.position.z += 0.05; }
+    if (wireAt){ g.position.copy(wireAt((clock*0.09 + i/3) % 1)); g.position.z += 0.05; }
     g.scale.setScalar(0.18 + flash(i*2.1)*0.42);
     g.material.opacity = lit * (0.35 + 0.65*flash(i*2.1));
   });
-  chains.forEach((c, i) => {
-    const g = chainGlints[i], len = 17*0.23;
-    g.position.set(0, -((clock*1.1 + i*1.3) % len), 0.12);
-    g.visible = -g.position.y < c.g.children.length*0.23 - 0.3;
-    g.scale.setScalar(0.14 + flash(i*1.6)*0.34);
-    g.material.opacity = lit * flash(i*1.6);
+  chainPaths.forEach((c, i) => {
+    c.glint.position.copy(c.curve.getPointAt((clock*0.16 + i*0.5) % 1));
+    c.glint.position.z += 0.08;
+    c.glint.scale.setScalar(0.14 + flash(i*1.6)*0.34);
+    c.glint.material.opacity = lit * (0.25 + 0.75*flash(i*1.6));
   });
   const pos = emberGeo.attributes.position;
   emberBase.forEach((e, i) => pos.setXYZ(i,
@@ -1277,7 +1317,7 @@ scene.add(haloRig);
 let wings = [], sigil = null;
 
 function buildHalo(box){
-  wingPair.clear(); sigilHolder.clear();
+  wingPair.clear(); sigilHolder.clear(); chainPaths.length = 0;
   const w = box.max.x - box.min.x;
   const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y;
   sigil = buildSigil(w*0.205);
@@ -1292,6 +1332,9 @@ function buildHalo(box){
     g.position.set(cx + side*w*0.36, cy, box.min.z - 0.35);
     g.scale.x = side;
     g.add(buildWing(w));
+    const chain = buildChain(w), glint = makeGlint();
+    g.add(chain.mesh, glint);
+    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
     wingPair.add(g);
     return { g, side };
   });
@@ -1309,6 +1352,7 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   haloRig.rotation.copy(rig.rotation);
   sigilHolder.visible = CONFIG.sigil;
   wingPair.visible = CONFIG.wings;
+  chainPaths.forEach(c => { c.mesh.visible = c.glint.visible = CONFIG.chains; });
   if (sigil){
     sigil.rotation.z = clock*0.12;
     const [g1, g2] = sigil.userData.gyro;
@@ -1335,12 +1379,6 @@ function updateDecor(t, clock, s, film, sunGlint){
     if (m.envMapRotation) m.envMapRotation.set(0, s * 0.42, 0);
     m.clearcoat = Math.max(0.001, body);
   }
-  chains.forEach(c => {
-    c.g.visible = CONFIG.chains && body > 0.01;
-    c.g.position.set(c.x, c.top + (1 - enter)*4 + leave*4, c.z);
-    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;
-    c.g.rotation.y = Math.sin(clock*0.45 + c.ph)*0.35;
-  });
   wireRig.visible = CONFIG.wire && body > 0.01;
   wireRig.position.copy(rig.position);
   wireRig.rotation.copy(rig.rotation);
