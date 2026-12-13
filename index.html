@@ -120,16 +120,16 @@ const CONFIG = {
   topLimit: 0.88,
   offsetY: 0.24,
   swayPeriod: 5.6,
-  exposure: 0.94,
-  cloudDensity: 1.55,
-  flare: 0.72,
-  bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
+  exposure: 0.96,
+  cloudDensity: 1.65,
+  flare: 0.78,
+  bloodColor: '',
   tipX: 0.515,
   tipY: 0.77,
   dripHeight: 0.045,
   rotY: 0,
-  chains: true,        // rantai samping 3D aktif
-  wire: true,          // kawat duri melingkar 3D aktif
+  chains: true,
+  wire: true,
 };
 const DURATION = 11;
 const FOV = 30, CAM_Z = 10;
@@ -174,11 +174,11 @@ function studioEnvironment(){
     m.position.set(...pos); m.lookAt(0, 0, 0); room.add(m);
   };
   panel(16, 1.3, [0, 7, 6],     [5.8, 5.4, 5.2]);
-  panel(3.2, 10, [7.5, 4.5, 5],  [6.2, 4.8, 4.0]);
+  panel(3.2, 10, [7.5, 4.5, 5],  [6.4, 4.9, 4.1]);
   panel(1.4, 11, [-9, 1, 4],    [4.0, 3.6, 3.8]);
   panel(14, 3.5, [0, -1, 10],   [0.32, 0.20, 0.20]);
   panel(18, 3.0, [0, -7, 3],    [2.4, 0.16, 0.09]);
-  panel(6, 9,    [9, 1, -3],    [3.5, 0.22, 0.14]);
+  panel(6, 9,    [9, 1, -3],    [3.6, 0.22, 0.14]);
   panel(6, 9,    [-9, 0, -4],   [2.2, 0.05, 0.04]);
   return pmrem.fromScene(room, 0.015).texture;
 }
@@ -204,7 +204,7 @@ const under    = new THREE.DirectionalLight('#ff2a1a', 0.80); under.position.set
 const sun      = new THREE.DirectionalLight('#ffd8b0', 1.45); sun.position.set(6, 6.5, 4);
 scene.add(hemi, key, rimRight, rimLeft, under, sun);
 
-/* ============ LATAR LANGIT MERAH, PELANGI HALUS & SINAR MATAHARI BEBAS GARIS ============ */
+/* ============ LATAR LANGIT MERAH, PELANGI HALUS & SINAR MATAHARI (VIDEO_1.MOV) ============ */
 const quadGeo = new THREE.PlaneGeometry(2, 2);
 const quadVert = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const noiseGLSL = `
@@ -228,67 +228,58 @@ const bgMat = new THREE.ShaderMaterial({
     void main(){
       vec2 p = vec2((vUv.x - 0.5)*uAspect, vUv.y);
       float y = vUv.y;
-      float smoke = fbm(vec2(p.x*1.7 + uSway*0.04 - uTime*0.02, y*2.2 - uTime*0.03));
+      float smoke = fbm(vec2(p.x*1.6 + uSway*0.04 - uTime*0.02, y*2.0 - uTime*0.03));
 
-      // Fase awal gelap dengan pijar merah hangat di belakang tangan
-      vec2 c = vec2(sin(uTime*0.27)*0.06 - 0.02, 0.16);
-      vec2 e = (p - c) / vec2(0.46, 0.36);
+      // 1. Fase gelap (detik 0 - 3): atas hitam pekat, merah hangat menyala di belakang tangan & pergelangan
+      vec2 c = vec2(sin(uTime*0.27)*0.05 - 0.03, 0.14);
+      vec2 e = (p - c) / vec2(0.52, 0.34);
       float g = exp(-dot(e, e));
-      vec3 dark = vec3(0.012,0.001,0.003) + vec3(0.72,0.045,0.015)*g;
-      dark += vec3(0.09,0.012,0.025)*exp(-dot((p-vec2(-0.45,0.45))*2.5, (p-vec2(-0.45,0.45))*2.5));
+      vec3 dark = vec3(0.008,0.001,0.002) + vec3(0.84,0.065,0.022)*g;
+      dark += vec3(0.18,0.012,0.015)*exp(-dot((p-vec2(0.0,0.04))/vec2(1.1,0.22), (p-vec2(0.0,0.04))/vec2(1.1,0.22)));
 
-      // Fase terang merah hangat menyala (halus tanpa garis tajam)
-      vec3 bright = mix(vec3(0.92,0.42,0.30), vec3(0.88,0.14,0.06), smoothstep(0.0,0.34,y));
-      bright = mix(bright, vec3(0.70,0.045,0.015), smoothstep(0.30,0.68,y));
-      bright = mix(bright, vec3(0.45,0.014,0.004), smoothstep(0.65,1.0,y));
-      bright *= 1.0 - 0.28*smoothstep(0.45,1.05,abs(p.x - c.x*0.3));
+      // 2. Fase terang (detik 3.5 - 8): langit merah menyala penuh dari cakrawala bawah ke atas
+      vec3 bright = mix(vec3(0.96,0.52,0.38), vec3(0.92,0.16,0.06), smoothstep(0.02,0.32,y));
+      bright = mix(bright, vec3(0.76,0.045,0.014), smoothstep(0.30,0.68,y));
+      bright = mix(bright, vec3(0.46,0.014,0.004), smoothstep(0.65,1.0,y));
+      bright *= 1.0 - 0.22*smoothstep(0.50,1.10,abs(p.x - c.x*0.3));
 
       vec3 col = mix(dark, bright, uWarm);
-      col *= 0.90 + smoke*0.20;
-      col *= uLevel * (1.0 + uBass*0.20 + uPulse*0.22);
+      col *= 0.91 + smoke*0.18;
+      col *= uLevel * (1.0 + uBass*0.18 + uPulse*0.20);
 
       float radius = mix(1.7, 0.0, uEclipse);
       float keep = 1.0 - smoothstep(radius*0.45, radius + 0.001, length(p - vec2(0.0,0.4)));
       col *= mix(1.0, keep, smoothstep(0.0, 0.1, uEclipse)) * (1.0 - uEclipse*uEclipse);
 
-      // Matahari lembut di kanan atas (tidak overexposed) + berkas sinar halus
-      vec2 src = vec2(uAspect*0.47 + uSway*0.07, 1.05);
+      // 3. Cahaya matahari lembut dari pojok kanan atas (tanpa garis horizontal & tidak overexposed)
+      vec2 src = vec2(uAspect*0.48 + uSway*0.06, 1.06);
       vec2 d = p - src; float r = length(d), a = atan(d.y, d.x);
-      float rays = pow(0.5 + 0.5*sin(a*18.0 + uSway*2.2 + uTime*0.3), 4.0)
-                 + 0.6*pow(0.5 + 0.5*sin(a*33.0 - uTime*0.45 + 1.8), 7.0);
-      float sunBoost = 0.72 + uSunGlint * 0.45;
-      vec3 light = vec3(1.0,0.78,0.62) * sunBoost * (rays*0.18*exp(-r*1.35) + exp(-r*r*6.5)*0.34);
+      float rays = pow(0.5 + 0.5*sin(a*16.0 + uSway*2.0 + uTime*0.28), 4.0)
+                 + 0.55*pow(0.5 + 0.5*sin(a*29.0 - uTime*0.4 + 1.6), 7.0);
+      float sunBoost = 0.68 + uSunGlint * 0.42;
+      vec3 light = vec3(1.0,0.80,0.64) * sunBoost * (rays*0.16*exp(-r*1.25) + exp(-r*r*5.5)*0.30);
 
-      // Efek lens flare pelangi melengkung di sisi kiri (persis seperti di video referensi)
-      vec2 arcCenter = vec2(0.24 + uSway*0.04, 0.36);
-      float arcDist = length((p - arcCenter) * vec2(0.88, 1.0));
-      float band = (arcDist - 0.88) * 14.0;
+      // 4. Lengkungan lens flare pelangi lembut di sisi kiri (persis seperti frame 00:00 - 00:04 video_1.mov)
+      vec2 arcCenter = vec2(0.26 + uSway*0.03, 0.34);
+      float arcDist = length((p - arcCenter) * vec2(0.86, 1.0));
+      float band = (arcDist - 0.90) * 12.5;
       vec3 rainbow = vec3(
         exp(-pow(band - 1.15, 2.0)) * 0.95,
-        exp(-pow(band - 0.15, 2.0)) * 0.82 + exp(-pow(band - 0.75, 2.0)) * 0.45,
-        exp(-pow(band + 0.95, 2.0)) * 0.95
+        exp(-pow(band - 0.10, 2.0)) * 0.80 + exp(-pow(band - 0.70, 2.0)) * 0.42,
+        exp(-pow(band + 0.95, 2.0)) * 0.92
       );
-      float leftMask = smoothstep(-0.08, -0.58, p.x) * smoothstep(0.02, 0.25, y) * smoothstep(0.98, 0.55, y);
-      float rainbowFade = mix(1.0, 0.35, uWarm);
-      light += rainbow * 0.34 * leftMask * rainbowFade;
+      float leftMask = smoothstep(-0.06, -0.58, p.x) * smoothstep(0.02, 0.24, y) * smoothstep(0.98, 0.52, y);
+      float rainbowVis = mix(1.0, 0.30, uWarm);
+      light += rainbow * 0.36 * leftMask * rainbowVis;
 
-      // Semburat prisma pelangi kedua yang tipis di dekat matahari kanan atas
-      float band2 = (r - 0.42) * 18.0;
-      vec3 rainbow2 = vec3(
-        exp(-pow(band2 - 0.9, 2.0)),
-        exp(-pow(band2, 2.0)),
-        exp(-pow(band2 + 0.9, 2.0))
-      );
-      light += rainbow2 * 0.14 * exp(-r * 1.4);
-
-      col = 1.0 - (1.0 - col)*(1.0 - clamp(light*uFlare, 0.0, 0.78));
+      col = 1.0 - (1.0 - col)*(1.0 - clamp(light*uFlare, 0.0, 0.76));
       gl_FragColor = vec4(pow(max(col, 0.0), vec3(2.2)), 1.0);
     }`
 });
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ============ AWAN 3D CUMULUS BERTEKSTUR TEBAL & MENGGUMPAL (BUKAN KABUT RATA) ============ */
+/* ============ AWAN 3D CUMULUS TEBAL & BERGUMPAL (PERSIS VIDEO_1.MOV) ============ */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
 function volumetricCloudTexture(seed){
   const S = 256;
@@ -309,14 +300,13 @@ function volumetricCloudTexture(seed){
     const c1 = hash2(ix, iy + 1), d1 = hash2(ix + 1, iy + 1);
     return a + (b - a) * ux + (c1 - a) * uy + (a - b - c1 + d1) * ux * uy;
   };
-  // Billowy turbulence (abs noise) supaya bentuknya menggumpal seperti awan cumulus, bukan kabut halus
   const billow = (x, y) => {
-    let val = 0, amp = 0.56, freq = 1.0;
+    let val = 0, amp = 0.58, freq = 1.0;
     for (let o = 0; o < 5; o++) {
       const n = vnoise(x * freq, y * freq);
       const b = 1.0 - Math.abs(n * 2.0 - 1.0);
       val += amp * (b * b);
-      freq *= 2.12; amp *= 0.48;
+      freq *= 2.15; amp *= 0.48;
     }
     return val;
   };
@@ -333,33 +323,32 @@ function volumetricCloudTexture(seed){
     const ny = (py / S) * 2 - 1;
     for (let px = 0; px < S; px++) {
       const nx = (px / S) * 2 - 1;
-      // Bentuk gumpalan awan lebih rata di bagian bawah dan menggembung di atas
-      const yWarp = ny < 0 ? ny * 1.15 : ny * 1.45;
-      const dist = Math.hypot(nx * 0.88, yWarp);
-      const mask = Math.max(0, 1 - Math.pow(dist, 2.1));
+      const yWarp = ny < 0 ? ny * 1.12 : ny * 1.50;
+      const dist = Math.hypot(nx * 0.86, yWarp);
+      const mask = Math.max(0, 1 - Math.pow(dist, 2.2));
       if (mask <= 0.001) continue;
 
       const wx = fbm(px * 0.022, py * 0.022);
       const wy = fbm(px * 0.022 + 4.1, py * 0.022 + 2.7);
-      const lumps = billow(px * 0.026 + wx * 1.1, py * 0.026 + wy * 1.1);
-      const detail = billow(px * 0.065 + wy * 0.8, py * 0.065 - wx * 0.8);
+      const lumps = billow(px * 0.028 + wx * 1.15, py * 0.028 + wy * 1.15);
+      const detail = billow(px * 0.072 + wy * 0.85, py * 0.072 - wx * 0.85);
 
-      const raw = (lumps * 0.78 + detail * 0.32) * mask;
-      // Tepi gumpalan awan dibuat lebih tegas (smoothstep) agar tidak terlihat seperti kabut buram
-      const density = clamp01((raw - 0.16) / 0.44);
-      const alpha = Math.pow(density, 0.85);
+      const raw = (lumps * 0.80 + detail * 0.34) * mask;
+      // Siluet gumpalan awan cumulus yang padat dan tegas
+      const density = clamp01((raw - 0.14) / 0.38);
+      const alpha = Math.pow(density, 0.78);
 
-      // Pencahayaan volumetrik: puncak gumpalan terang, celah & bagian bawah berbayang gelap
-      const topLight = clamp01(-ny * 0.55 + 0.52);
-      const crest = clamp01((lumps - 0.35) * 1.65);
-      const shade = clamp01(0.32 + topLight * 0.38 + crest * 0.42 + detail * 0.14);
-      const lum = Math.round(78 + shade * 177);
+      // Kontras bayangan dalam awan: puncak putih/terang terkena cahaya, dasar & lipatan gelap berdimensi
+      const topLight = clamp01(-ny * 0.62 + 0.54);
+      const crest = clamp01((lumps - 0.32) * 1.85);
+      const shade = clamp01(0.22 + topLight * 0.42 + crest * 0.46 + detail * 0.14);
+      const lum = Math.round(58 + shade * 197);
 
       const idx = (py * S + px) * 4;
       d[idx] = lum;
       d[idx + 1] = lum;
       d[idx + 2] = lum;
-      d[idx + 3] = Math.round(alpha * 248);
+      d[idx + 3] = Math.round(alpha * 252);
     }
   }
   g.putImageData(img, 0, 0);
@@ -369,12 +358,13 @@ function volumetricCloudTexture(seed){
 }
 
 const puffs = [volumetricCloudTexture(17), volumetricCloudTexture(83), volumetricCloudTexture(241), volumetricCloudTexture(619)];
+// Posisi Y awan diturunkan sedikit agar persis di dasar layar (sekitar 18-22% bawah) seperti di video_1.mov
 const CLOUD_LAYERS = [
-  { z:-3.8, y:0.095,  size:0.62, n:22, a:0.84, speed: 0.07, sway:0.10, dark:[0.56,0.32,0.32], warm:[1.04,0.70,0.64] },
-  { z:-2.1, y:0.042,  size:0.50, n:26, a:0.92, speed:-0.12, sway:0.19, dark:[0.72,0.54,0.54], warm:[1.16,0.90,0.86] },
-  { z:-0.6, y:0.00,   size:0.42, n:30, a:0.96, speed: 0.16, sway:0.28, dark:[0.82,0.72,0.72], warm:[1.24,1.04,1.00] },
-  { z: 1.5, y:-0.045, size:0.36, n:30, a:0.98, speed:-0.21, sway:0.38, dark:[0.90,0.82,0.82], warm:[1.30,1.14,1.10] },
-  { z: 2.6, y:-0.085, size:0.37, n:26, a:1.00, speed: 0.26, sway:0.48, dark:[0.95,0.90,0.90], warm:[1.35,1.22,1.18] },
+  { z:-3.8, y:0.068,  size:0.60, n:22, a:0.86, speed: 0.06, sway:0.09, dark:[0.56,0.34,0.34], warm:[1.04,0.72,0.66] },
+  { z:-2.1, y:0.022,  size:0.48, n:26, a:0.94, speed:-0.10, sway:0.17, dark:[0.74,0.56,0.56], warm:[1.16,0.92,0.88] },
+  { z:-0.6, y:-0.015, size:0.40, n:30, a:0.98, speed: 0.14, sway:0.25, dark:[0.84,0.74,0.74], warm:[1.24,1.06,1.02] },
+  { z: 1.5, y:-0.055, size:0.35, n:30, a:1.00, speed:-0.18, sway:0.34, dark:[0.92,0.84,0.84], warm:[1.30,1.16,1.12] },
+  { z: 2.6, y:-0.095, size:0.36, n:26, a:1.00, speed: 0.22, sway:0.42, dark:[0.96,0.92,0.92], warm:[1.36,1.24,1.20] },
 ];
 const cloudRand = seeded(4242);
 CLOUD_LAYERS.forEach((L, li) => {
@@ -386,13 +376,13 @@ CLOUD_LAYERS.forEach((L, li) => {
     const matB = new THREE.MeshBasicMaterial({ map: puffs[(i + li + 2) % puffs.length], transparent: true, depthWrite: false });
     const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matA);
     const depth = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.88), matB);
-    depth.position.set(0.10, -0.07, -0.22);
+    depth.position.set(0.10, -0.08, -0.22);
     depth.rotation.y = 0.25;
     cluster.add(depth, front);
     cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
     scene.add(cluster);
-    return { cluster, matA, matB, u: (i + cloudRand()*0.45) / L.n, dy: (cloudRand()-0.5)*0.085,
-             k: 0.85 + cloudRand()*0.62, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
+    return { cluster, matA, matB, u: (i + cloudRand()*0.45) / L.n, dy: (cloudRand()-0.5)*0.075,
+             k: 0.86 + cloudRand()*0.62, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
   });
 });
 
@@ -405,22 +395,22 @@ function updateClouds(t, s, level, warm, eclipse, sink){
     L.items.forEach(c => {
       const u = ((c.u + t * L.speed / (span*2)) % 1 + 1) % 1;
       const edge = smooth(clamp01(Math.min(u, 1-u) / 0.10));
-      const size = L.size * L.halfH * 2 * c.k * (1 + 0.08*Math.sin(t*0.65 + c.ph));
-      const rise = (L.y + c.dy + 0.015*Math.sin(t*0.85 + c.ph*2) + sink*0.07) * L.halfH * 2;
+      const size = L.size * L.halfH * 2 * c.k * (1 + 0.07*Math.sin(t*0.65 + c.ph));
+      const rise = (L.y + c.dy + 0.012*Math.sin(t*0.85 + c.ph*2) + sink*0.07) * L.halfH * 2;
       c.cluster.position.set(-span + u*span*2 - s*L.sway, -L.halfH + rise, L.z);
-      c.cluster.scale.set(size*1.58*c.flip, size*1.06, 1);
-      c.cluster.rotation.z = 0.12*Math.sin(t*0.3 + c.ph);
-      c.cluster.rotation.y = -s * 0.18;
+      c.cluster.scale.set(size*1.55*c.flip, size*1.08, 1);
+      c.cluster.rotation.z = 0.10*Math.sin(t*0.3 + c.ph);
+      c.cluster.rotation.y = -s * 0.16;
 
       const op = Math.min(1, L.a * CONFIG.cloudDensity) * edge * vis;
       c.matA.opacity = op;
-      c.matB.opacity = op * 0.88;
-      const l = 0.44 + 0.56*level;
+      c.matB.opacity = op * 0.90;
+      const l = 0.46 + 0.54*level;
       const rCol = lerp(L.dark[0], L.warm[0], wMix)*l;
       const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
       const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
       c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
-      c.matB.color.setRGB(rCol*0.66, gCol*0.66, bCol*0.70, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.60, gCol*0.60, bCol*0.64, THREE.SRGBColorSpace);
     });
   });
 }
@@ -513,7 +503,7 @@ const grain = new ShaderPass({
 });
 composer.addPass(grain);
 
-/* ============ GROUP UTAMA ============ */
+/* ============ GROUP UTAMA (POSISI TANGAN & PUNGGUNG TETAP UTUH) ============ */
 const rig = new THREE.Group();
 rig.position.y = PIVOT_Y;
 scene.add(rig);
@@ -608,7 +598,7 @@ function fitModel(){
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D REALISTIS (KENTAL, GELAP MENGILAP, BASAH) ============ */
+/* ============ DARAH 3D REALISTIS ============ */
 const COLOR_KEY = 'berlin-blood-color';
 const bloodColor = new THREE.Color('#9a0b08');
 const bloodProps = () => ({
@@ -1099,7 +1089,8 @@ function update(dt){
   const level = smooth(intro);
   const sink = film ? easeInOut(range(t, 9.15, 10.85)) : 0;
   const eclipse = film ? smooth(range(t, 9.0, 10.65)) : 0;
-  const warm = smooth(range(t, 3.6, 5.2));
+  // Transisi langit gelap ke merah menyala penuh mulai detik 3.2 - 4.8 seperti video_1.mov
+  const warm = smooth(range(t, 3.2, 4.8));
 
   if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
   if (film && !seq.heavy && t >= 9.0){ seq.heavy = true; burst(26); }
