@@ -87,7 +87,7 @@
 
 <div id="recOverlay">
   <div id="recPct">0%</div>
-  <div id="recSub">Merender Video 1080p HD 60 FPS (11 Detik)...</div>
+  <div id="recSub">Merender video (11 detik)...</div>
   <div id="recActions">
     <a id="recSaveLink" class="dlbtn rec" download="berlin-3d-1080p-60fps.mp4">Simpan MP4</a>
     <button id="recShareBtn">Simpan ke Galeri / Share</button>
@@ -608,6 +608,17 @@ function patchMaterial(m, rim, specPower){
   m.needsUpdate = true;
 }
 
+function limitTexture(t){
+  const img = t?.image, max = 2048;
+  if (!img || !(Math.max(img.width, img.height) > max)) return;
+  const k = max / Math.max(img.width, img.height);
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  img.close?.();
+  t.image = c; t.needsUpdate = true;
+}
+
 function setupMaterials(root){
   const mats = new Set();
   root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m)); });
@@ -615,6 +626,8 @@ function setupMaterials(root){
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
     if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+    if (matchMedia('(pointer: coarse)').matches)
+      new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap]).forEach(limitTexture);
     // tangan & huruf berbagi satu material: jangan paksa jadi chrome, biarkan peta metal/roughness asli GLB yang mengatur
     const env = 1.05;
     m.envMap = envTex;
@@ -1431,7 +1444,7 @@ async function exportVideo60FPS() {
     console.warn(err);
     $('recSub').textContent = 'Gagal membuat video: ' + (err?.message || err);
     $('recShareBtn').style.display = 'none';
-    $('recSaveLink').removeAttribute('href');
+    $('recSaveLink').style.display = 'none';
     $('recActions').style.display = 'flex';
   } finally {
     grain.uniforms.uTitle.value = 0;
@@ -1454,11 +1467,14 @@ async function runExport() {
   const recActions = $('recActions');
   recActions.style.display = 'none';
   recPct.textContent = '0%';
-  recSub.textContent = 'Menyiapkan Render 1080p Full HD 60 FPS...';
+  recSub.textContent = 'Menyiapkan render video...';
   overlay.classList.add('active');
   $('panel').classList.add('hidden');
 
-  const W = 1920, H = 1080, fps = 60;
+  // HP: 720p supaya memori grafis tidak habis saat merekam; komputer tetap 1080p
+  const isPhone = matchMedia('(pointer: coarse)').matches;
+  const W = isPhone ? 1280 : 1920, H = isPhone ? 720 : 1080, fps = 60;
+  const bitrate = isPhone ? 10_000_000 : 18_000_000;
   const totalFrames = DURATION * fps;
   const dt = 1 / fps;
 
@@ -1467,7 +1483,7 @@ async function runExport() {
   setRenderResolution(W, H, 1);
   grain.uniforms.tTitle.value ||= makeTitleTexture(W, H);
   let failReason = typeof VideoEncoder === 'undefined' ? 'WebCodecs tidak ada' : '';
-  let label = '1080p 60 FPS';
+  let label = `${H}p 60 FPS`;
 
   let blob = null;
   let ext = 'mp4';
@@ -1491,26 +1507,28 @@ async function runExport() {
       });
 
       // 1080p60 butuh H.264 level 4.2 ke atas
-      const codecCandidates = ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640032'];
+      const codecCandidates = isPhone
+        ? ['avc1.640028', 'avc1.4d0028', 'avc1.42002a', 'avc1.64002a']
+        : ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640032'];
       let chosenCodec = null;
       for (const c of codecCandidates) {
         const sup = await VideoEncoder.isConfigSupported({
-          codec: c, width: W, height: H, bitrate: 18_000_000, framerate: fps
+          codec: c, width: W, height: H, bitrate, framerate: fps
         });
         if (sup.supported) { chosenCodec = c; break; }
       }
 
-      if (!chosenCodec) { encoder.close(); throw new Error('H.264 1080p60 tidak didukung'); }
+      if (!chosenCodec) { encoder.close(); throw new Error('H.264 60 FPS tidak didukung'); }
 
       encoder.configure({
         codec: chosenCodec,
         width: W,
         height: H,
-        bitrate: 18_000_000,
+        bitrate,
         framerate: fps
       });
 
-      recSub.textContent = 'Merender 1080p HD 60 FPS (Frame-by-Frame Akurat)...';
+      recSub.textContent = 'Merender video 60 FPS, jangan kunci layar atau pindah aplikasi...';
       seq.mode = '11s';
       replay();
 
@@ -1525,7 +1543,7 @@ async function runExport() {
         encoder.encode(frame, { keyFrame: f % 60 === 0 });
         frame.close();
 
-        while (encoder.encodeQueueSize > 6 && encoder.state === 'configured') {
+        while (encoder.encodeQueueSize > (isPhone ? 2 : 6) && encoder.state === 'configured') {
           await new Promise(r => setTimeout(r, 4));
         }
         if (f % 3 === 0 || f === totalFrames - 1) {
@@ -1611,7 +1629,9 @@ async function runExport() {
   resize();
 
   if (!blob || blob.size < 1000) {
-    recSub.textContent = 'Gagal membuat file video di browser ini.';
+    recSub.textContent = 'Gagal membuat video' + (failReason ? ' (' + failReason + ')' : '') + '. Muat ulang halaman lalu coba lagi.';
+    $('recShareBtn').style.display = 'none';
+    $('recSaveLink').style.display = 'none';
     recActions.style.display = 'flex';
     return;
   }
@@ -1623,6 +1643,7 @@ async function runExport() {
   const link = $('recSaveLink');
   link.href = lastExportUrl;
   link.download = fileName;
+  link.style.display = '';
   link.textContent = `Simpan ${ext.toUpperCase()} (${(blob.size / 1048576).toFixed(1)} MB)`;
   $('recShareBtn').style.display = (lastExportFile && navigator.canShare?.({ files: [lastExportFile] })) ? 'inline-block' : 'none';
 
@@ -1807,13 +1828,19 @@ $('glbFile').onchange = async e => {
   catch (err){ fail(err); }
 };
 
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  showError('MEMORI GRAFIS PENUH', 'Ketuk di sini untuk memuat ulang. Tutup aplikasi dan tab lain dulu.');
+  $('errbox').onclick = () => location.reload();
+});
+
 let prev = performance.now();
 renderer.setAnimationLoop(now => {
   const dt = Math.min(0.25, Math.max(0, (now - prev) / 1000));
   prev = now;
-  if (!seq.ready || seq.exporting) return;
+  if (!seq.ready || seq.exporting || renderer.getContext().isContextLost()) return;
   try { readBass(); update(dt); composer.render(); }
-  catch (err){ showError('ERROR', err.stack || err.message); }
+  catch (err){ showError('ERROR', err.message + '\n' + err.stack); }
 });
 document.addEventListener('visibilitychange', () => { prev = performance.now(); });
 </script>
