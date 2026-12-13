@@ -158,7 +158,7 @@ const CONFIG = {
   wings: false,
   crystals: true,
   pearls: false,
-  strand: 0.030,   // panjang juntaian darah di bawah (bagian dari tinggi model)
+  strand: 0.024,   // panjang juntaian darah di bawah (bagian dari tinggi model)
   chainY: 0.205,   // tinggi lilitan rantai (0 = dasar model)
   sigil: false,
   closeup: true,
@@ -1012,13 +1012,13 @@ function spawnBead(){
   const d = flow.beads.find(d => !d.m.visible);
   if (!d || !live.length) return;
   d.s = live[Math.floor(Math.random()*live.length)];
-  d.u = 0; d.v = rand(0.28, 0.56); d.k = rand(0.90, 1.25); d.m.visible = true;
+  d.u = 0; d.v = rand(0.28, 0.56); d.k = rand(0.85, 1.15); d.m.visible = true;
 }
 function spawnBottomDrop(idx, from){
   const d = flow.bottomDrops.find(d => !d.m.visible);
   if (!d) return;
   d.origin.copy(from);
-  d.u = 0; d.dur = rand(0.75, 1.0); d.k = rand(0.60, 0.76); d.vx = rand(-0.003, 0.003);
+  d.u = 0; d.dur = rand(0.75, 1.0); d.k = rand(0.46, 0.58); d.vx = rand(-0.002, 0.002);
   d.m.visible = true;
   d.m.position.copy(d.origin);
 }
@@ -1050,15 +1050,15 @@ function updateBlood(dt, dripping, t){
     flow.timer -= dt; flow.beadTimer -= dt;
     if (flow.timer <= 0){
       spawnFall(1);
-      flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.75, 1.10);
+      flow.period = flow.timer = flow.queue > 0 ? 0.14 : rand(0.95, 1.35);
       if (flow.queue > 0){ flow.queue--; spawnBead(); }
     }
-    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.9, 1.5); }
+    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(1.0, 1.6); }
   }
   const grow = 1 - clamp01(flow.timer / flow.period);
   bud.visible = dripping;
-  bud.scale.set(r0*(0.45 + grow*0.30), r0*(0.52 + grow*1.05), r0*(0.45 + grow*0.30));
-  bud.position.copy(flow.src); bud.position.y -= r0*grow*0.80;
+  bud.scale.set(r0*(0.36 + grow*0.22), r0*(0.40 + grow*0.72), r0*(0.36 + grow*0.22));
+  bud.position.copy(flow.src); bud.position.y -= r0*grow*0.55;
 
   flow.hit = Math.max(0, flow.hit - dt*2.5);
   flow.falls.forEach(d => {
@@ -1066,8 +1066,8 @@ function updateBlood(dt, dripping, t){
     d.u += dt / 0.42;
     if (d.u >= 1){ d.m.visible = false; flow.hit = 1; spawnBead(); return; }
     d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
-    const r = r0*0.76*d.k;
-    d.m.scale.set(r * (1 - d.u*0.2), r*(0.95 + d.u*0.95), r * (1 - d.u*0.2));
+    const r = r0*0.58*d.k;
+    d.m.scale.set(r * (1 - d.u*0.2), r*(0.85 + d.u*0.80), r * (1 - d.u*0.2));
   });
 
   const wet = smooth(range(t, 2.45, 3.3));
@@ -1082,7 +1082,7 @@ function updateBlood(dt, dripping, t){
     d.u += dt * d.v;
     if (d.u >= d.s.p){
       d.m.visible = false;
-      if (d.s.p >= 0.999) flow.load[flow.streams.indexOf(d.s)] += 0.4;   // butiran sampai = tetesan bawah terisi
+      if (d.s.p >= 0.999) flow.load[flow.streams.indexOf(d.s)] += 0.35;   // butiran sampai = tetesan bawah terisi
       return;
     }
     d.s.curve.getPointAt(d.u, d.m.position);
@@ -1098,18 +1098,20 @@ function updateBlood(dt, dripping, t){
     const strand = flow.strands[idx];
     b.visible = strand.visible = dripping && arrived;
     if (!b.visible){ strand.userData.grow = 0; return; }
-    flow.load[idx] += dt*0.55;
+    flow.load[idx] += dt*0.50;
     // benang memanjang perlahan, makin berat lalu putus jadi tetesan
     strand.userData.grow = Math.min(1, (strand.userData.grow || 0) + dt*0.85);
     const full = clamp01(flow.load[idx]), g = strand.userData.grow;
     const len = flow.strandLen*g*(0.45 + 0.55*full*full)*(idx ? 0.72 : 1);
     const tipPos = flow.bottomEnds[idx];
+    const dropRx = r0*(0.30 + full*0.20);
+    const dropRy = r0*(0.34 + full*0.40);
+    const dropY = tipPos.y - len - dropRy*2.15;
+    const threadDrop = Math.max(0.0001, tipPos.y - (dropY + dropRy*2.05));
     strand.position.copy(tipPos);
-    strand.scale.set(r0*(0.45 - 0.18*full), Math.hypot(len, strand.userData.dz), r0*(0.45 - 0.18*full));
-    strand.rotation.x = -Math.atan2(strand.userData.dz, len);
-    const dropRx = r0*(0.40 + full*0.28);
-    const dropRy = r0*(0.46 + full*0.56);
-    b.position.set(tipPos.x, tipPos.y - len - dropRy*0.45, tipPos.z + strand.userData.dz);
+    strand.scale.set(r0*(0.34 - 0.14*full), Math.hypot(threadDrop, strand.userData.dz), r0*(0.34 - 0.14*full));
+    strand.rotation.x = -Math.atan2(strand.userData.dz, threadDrop);
+    b.position.set(tipPos.x, dropY, tipPos.z + strand.userData.dz);
     b.scale.set(dropRx, dropRy, dropRx);
     if (flow.load[idx] >= 1){ spawnBottomDrop(idx, b.position); flow.load[idx] = 0; }
   });
@@ -1120,8 +1122,8 @@ function updateBlood(dt, dripping, t){
     if (d.u >= 1){ d.m.visible = false; return; }
     const fallDist = 1.65 * (d.u * d.u);
     d.m.position.set(d.origin.x + d.vx * d.u, d.origin.y - fallDist, d.origin.z);
-    const r = r0 * 0.62 * d.k;
-    d.m.scale.set(r * (1 - d.u*0.24), r * (1.05 + d.u*1.15), r * (1 - d.u*0.24));
+    const r = r0 * 0.46 * d.k;
+    d.m.scale.set(r * (1 - d.u*0.22), r * (0.95 + d.u*0.95), r * (1 - d.u*0.22));
   });
 }
 
@@ -1677,9 +1679,7 @@ function update(dt){
   const eclipse = film ? smooth(range(t, 25.0, 26.65)) : 0;
   const warm = smooth(range(t, 3.2, 4.8));
 
-  if (film && !seq.wet && t >= 22.0){ seq.wet = true; burst(20); }
-  if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
-  if (film && !seq.heavy && t >= 25.0){ seq.heavy = true; burst(26); }
+  if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; }
   const age = t - seq.pulseAt;
   const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
 
