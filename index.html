@@ -1111,79 +1111,70 @@ const chainMat = metal('#c8c8d4', 0.08, 1.85);
 const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 8, 18);
 const chainPaths = [];   // { curve, glint }
 
-// rantai mengikuti titik-titik yang diberikan
-function buildChain(points){
-  const curve = new THREE.CatmullRomCurve3(points);
-  const n = Math.floor(curve.getLength()/0.17), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
-  const parts = [];
-  for (let i = 0; i <= n; i++){
-    const g = linkGeo.clone();
-    g.scale(0.76, 1.08, 0.76);
-    g.rotateY(i % 2 ? Math.PI/2 : 0);   // mata rantai selang-seling tegak lurus
-    g.applyQuaternion(q.setFromUnitVectors(Y, curve.getTangentAt(i/n)));
-    const p = curve.getPointAt(i/n);
-    g.translate(p.x, p.y, p.z);
-    parts.push(g);
-  }
-  return { mesh: joined(parts, chainMat), curve };
-}
-
 // rantai bawah: tiap mata rantai berjalan menyusuri lintasan (merayap seperti ular)
-const crawlGeo = new THREE.TorusGeometry(0.11, 0.044, 10, 20);
+const crawlGeo = new THREE.TorusGeometry(0.11, 0.026, 8, 20);
 function buildCrawler(points, side){
   const curve = new THREE.CatmullRomCurve3(points);
   curve.arcLengthDivisions = 600;
-  const length = curve.getLength(), n = Math.round(length/0.215/2)*2;   // genap supaya selang-selingnya tidak putus
+  const length = curve.getLength(), n = Math.round(length/0.165/2)*2;   // genap supaya selang-selingnya tidak putus
   const mesh = new THREE.InstancedMesh(crawlGeo, chainMat, n);
   mesh.frustumCulled = false;
-  const Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tg = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tg = new THREE.Vector3(), near = new THREE.Vector3();
   const q = new THREE.Quaternion(), roll = new THREE.Quaternion(), m = new THREE.Matrix4(), sc = new THREE.Vector3();
   // dir: kiri dan kanan berjalan berlawanan arah; reveal: 0..1, rantai masuk dari sudut
-  const move = (clock, reveal) => {
-    const shift = clock*0.34*(side < 0 ? 1 : -1)/length;
+  // bagian yang menjuntai bergelombang seperti tali; bagian lilitan tetap menempel di kulit
+  let settle = 1;   // 0 = baru meluncur masuk, 1 = sudah tenang
+  const wave = (u, clock, out) => {
+    curve.getPointAt(u, out);
+    const free = 1 - smooth(range(u, 0.18, 0.42));
+    out.y += Math.sin(u*17 - clock*2.3 + side)*(0.015 + 0.15*free);
+    out.z += Math.cos(u*12 - clock*1.7)*(0.008 + 0.14*free);
+    out.x += Math.sin(u*9 - clock*1.2 + side*2)*0.08*free;
+    // saat masuk: meliuk seperti ular, lalu mereda
+    const whip = (1 - settle)*(0.04 + 0.30*free);
+    out.y += Math.sin(u*24 - clock*6.0 + side)*whip;
+    out.z += Math.max(0, Math.cos(u*19 - clock*5.0))*whip*0.5;
+    return out;
+  };
+  const move = (t, clock) => {
+    // meluncur utuh dari sudut (pelan-cepat-pelan), baru kemudian mulai merayap
+    const enter = 0.5 - 0.5*Math.cos(Math.PI*range(t, 0.7, 4.6));
+    settle = smooth(range(t, 2.6, 5.4));
+    const run = Math.max(0, t - 4.6), creep = run < 1.2 ? run*run/2.4 : run - 0.6;
+    // laju naik-turun halus supaya tidak seperti ban berjalan
+    const shift = creep*(0.30 + Math.sin(run*1.3)*0.02)*(side < 0 ? 1 : -1)/length;
     for (let i = 0; i < n; i++){
-      const u = (((i/n + shift) % 1) + 1) % 1;
-      curve.getPointAt(u, p);
-      curve.getTangentAt(u, tg);
+      const base = (((i/n + shift) % 1) + 1) % 1;
+      const u = Math.max(0, base - (1 - enter));
+      wave(u, clock, p);
+      wave(Math.min(1, u + 0.008), clock, tg).sub(wave(Math.max(0, u - 0.008), clock, near)).normalize();
       q.setFromUnitVectors(Y, tg);
-      roll.setFromAxisAngle(Y, i % 2 ? Math.PI/2 - 0.28 : -0.28);
+      roll.setFromAxisAngle(Y, (i % 2 ? Math.PI/2 : 0) - 0.28 + Math.sin(clock*1.9 + i*0.35)*0.18);
       q.multiply(roll);
-      sc.set(0.92, 1.30, 0.92).multiplyScalar(u <= reveal ? 1 : 0);
+      sc.set(0.72, 1.05, 0.72).multiplyScalar(base - (1 - enter) >= 0 ? 1 : 0);
       mesh.setMatrixAt(i, m.compose(p, q, sc));
     }
     mesh.instanceMatrix.needsUpdate = true;
   };
   move(0, 0);
-  return { mesh, curve, move };
+  return { mesh, curve, move, wave };
 }
 
-// satu rantai datang dari sudut layar (side: -1 kiri, 1 kanan; up: 1 atas, -1 bawah)
-// rantai atas melilit sayap, rantai bawah melilit pergelangan tangan
-function cornerChain(side, up, w, cx, cy, zw, wrist){
+// satu rantai datang dari sudut bawah layar lalu melilit pergelangan (side: -1 kiri, 1 kanan)
+function cornerChain(side, wrist){
   const screen = (nx, ny, z) => new THREE.Vector3(
-    side*nx*VIEW_H*(16/9)/2*(CAM_Z - z)/CAM_Z, up*ny*VIEW_H/2*(CAM_Z - z)/CAM_Z - PIVOT_Y, z);
-  let pts;
-  if (up > 0){
-    const wing = (lx, ly, lz) => new THREE.Vector3(cx + side*(w*0.36 + lx), cy + ly, zw + lz);
-    const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2) + x*0.15;
-    pts = [screen(1.22, 1.28, 0.3), screen(0.90, 0.98, 0.35)];
-    for (let i = 0; i <= 32; i++){
-      const u = i/32, lx = w*lerp(0.34, 0.08, u), a = Math.PI/2 - u*1.75*Math.PI*2, ry = lerp(0.76, 0.50, u);
-      pts.push(wing(lx, 0.08 + Math.sin(a)*ry, bend(lx) + 0.05 + Math.cos(a)*0.38));
-    }
-  } else {
-    const y0 = wrist.y + (side < 0 ? 0.13 : -0.07);
-    pts = [screen(1.20, 1.22, 2.9), screen(0.80, 0.90, 2.6),
-           new THREE.Vector3(wrist.x + side*(wrist.rx + 0.85), y0 - 0.30, wrist.z + 0.7)];
-    for (let i = 0; i <= 44; i++){
-      const u = i/44, a = u*1.75*Math.PI*2;
-      pts.push(new THREE.Vector3(
-        wrist.x + side*Math.cos(a)*(wrist.rx + 0.03),
-        y0 - side*u*0.32 + Math.sin(a)*0.11,
-        wrist.z + Math.sin(a)*(wrist.rz + 0.10)));
-    }
+    side*nx*VIEW_H*(16/9)/2*(CAM_Z - z)/CAM_Z, -ny*VIEW_H/2*(CAM_Z - z)/CAM_Z - PIVOT_Y, z);
+  const y0 = wrist.y + (side < 0 ? 0.13 : -0.07);
+  const pts = [screen(1.20, 1.22, 2.9), screen(0.80, 0.90, 2.6),
+               new THREE.Vector3(wrist.x + side*(wrist.rx + 0.85), y0 - 0.30, wrist.z + 0.7)];
+  for (let i = 0; i <= 44; i++){
+    const u = i/44, a = u*1.75*Math.PI*2;   // berakhir di belakang pergelangan supaya ujungnya tersembunyi
+    pts.push(new THREE.Vector3(
+      wrist.x + side*Math.cos(a)*(wrist.rx + 0.02),
+      y0 - side*u*0.32 + Math.sin(a)*0.11,
+      wrist.z + Math.sin(a)*(wrist.rz + 0.08)));
   }
-  return up > 0 ? buildChain(pts) : buildCrawler(pts, side);
+  return buildCrawler(pts, side);
 }
 
 // ukuran pergelangan tangan (koordinat rig), supaya lilitan rantai pas
@@ -1231,11 +1222,6 @@ function buildSparks(w, cx, cy, zw){
       addSpark(new THREE.Vector3(cx + side*(w*0.36 + Math.cos(a)*L), cy + Math.sin(a)*L + 0.16 - i*0.085, zw + 0.55),
         0.40, i*1.7 + side, false);
     });
-  // rantai
-  chainPaths.forEach((c, k) => [0.18, 0.55].forEach((u, j) => {
-    const q = c.curve.getPointAt(u); q.z += 0.09;
-    addSpark(q, 0.32, k*1.9 + j*2.4, false);
-  }));
 }
 
 function updateSparks(clock, lit){
@@ -1290,10 +1276,10 @@ scene.add(embers);
 function updateShine(t, clock, lit){
   const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
   chainPaths.forEach((c, i) => {
-    c.glint.position.copy(c.curve.getPointAt((clock*0.10 + i*0.27) % 1));
+    c.wave((clock*0.10 + i*0.27) % 1, clock, c.glint.position);
     c.glint.position.z += 0.08;
     c.glint.scale.setScalar(0.14 + flash(i*1.6)*0.34);
-    c.glint.material.opacity = lit * (0.25 + 0.75*flash(i*1.6));
+    c.glint.material.opacity = lit * smooth(range(t, 4.4, 5.2)) * (0.25 + 0.75*flash(i*1.6));
   });
   const pos = emberGeo.attributes.position;
   emberBase.forEach((e, i) => pos.setXYZ(i,
@@ -1385,11 +1371,11 @@ function buildHalo(box){
   sigilHolder.add(sigil);
   haloRig.children.filter(o => o.userData.chain).forEach(o => haloRig.remove(o));
   const wrist = wristInfo(box);
-  for (const side of [-1, 1]) for (const up of [1, -1]){
-    const chain = cornerChain(side, up, w, cx, cy, box.min.z - 0.35, wrist), glint = makeGlint();
+  for (const side of [-1, 1]){
+    const chain = cornerChain(side, wrist), glint = makeGlint();
     chain.mesh.userData.chain = glint.userData.chain = true;
     haloRig.add(chain.mesh, glint);
-    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint, move: chain.move });
+    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint, move: chain.move, wave: chain.wave });
   }
   buildSparks(w, cx, cy, box.min.z - 0.35);
   wings = [1, -1].map(side => {
@@ -1416,8 +1402,7 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   wingPair.visible = CONFIG.wings;
   chainPaths.forEach(c => { c.mesh.visible = c.glint.visible = CONFIG.chains; });
   updateSparks(clock, lit);
-  const reveal = smooth(range(t, 0.6, 3.4));
-  chainPaths.forEach(c => c.move?.(clock, reveal));
+  chainPaths.forEach(c => c.move?.(t, clock));
   if (sigil){
     sigil.rotation.z = clock*0.12;
     const [g1, g2] = sigil.userData.gyro;
