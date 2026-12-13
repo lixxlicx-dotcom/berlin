@@ -1274,14 +1274,12 @@ async function exportVideo60FPS() {
   const bCtx = bridge.getContext('2d', { alpha: false });
 
   const fps = 60;
-  const totalFrames = DURATION * fps;
-  const dt = 1 / fps;
 
   const candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const mimeType = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
   const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
-  const stream = bridge.captureStream(30);
+  const stream = bridge.captureStream(fps);
   const recorder = new MediaRecorder(stream, {
     mimeType: mimeType || undefined,
     videoBitsPerSecond: 14_000_000
@@ -1315,12 +1313,17 @@ async function exportVideo60FPS() {
 
   recorder.start();
 
-  for (let f = 1; f <= totalFrames; f++) {
-    update(dt);
+  // ikuti jam asli supaya durasi video tepat 11 detik di perangkat cepat maupun lambat
+  const startAt = performance.now();
+  let last = 0;
+  while (last < DURATION) {
+    await new Promise(r => requestAnimationFrame(r));
+    const now = Math.min(DURATION, Math.max(0, (performance.now() - startAt) / 1000));
+    update(now - last);
+    last = now;
     composer.render();
     bCtx.drawImage(glCanvas, 0, 0);
-    recPct.textContent = `${Math.round((f / totalFrames) * 100)}%`;
-    await new Promise(r => setTimeout(r, 16));
+    recPct.textContent = `${Math.round((now / DURATION) * 100)}%`;
   }
 
   recorder.stop();
