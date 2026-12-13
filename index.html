@@ -73,11 +73,11 @@
 
 <div id="panel" class="hidden">
   <div id="track"><div id="bar"></div></div>
-  <div id="info"><span id="phase">INTRO</span><span id="time">00.0 / 11.0</span></div>
+  <div id="info"><span id="phase">INTRO</span><span id="time">00.0 / 18.0</span></div>
   <div class="row">
-    <button id="bReplay">Replay 11s</button>
+    <button id="bReplay">Replay 18s</button>
     <button id="bPause">Pause</button>
-    <button id="bMode">Mode: 11s</button>
+    <button id="bMode">Mode: 18s</button>
     <button id="bMusic">Play Musik</button>
     <button id="bExport" class="rec">Download HD 60FPS</button>
     <button id="bFull">16:9 / Full</button>
@@ -87,7 +87,7 @@
 
 <div id="recOverlay">
   <div id="recPct">0%</div>
-  <div id="recSub">Merender video (11 detik)...</div>
+  <div id="recSub">Merender video (18 detik)...</div>
   <div id="recActions">
     <a id="recSaveLink" class="dlbtn rec" download="berlin-3d-1080p-60fps.mp4">Simpan MP4</a>
     <button id="recShareBtn">Simpan ke Galeri / Share</button>
@@ -155,12 +155,11 @@ const CONFIG = {
   dripHeight: 0.045,
   rotY: 0,
   chains: true,
-  wire: true,
   wings: true,
   sigil: true,
   closeup: true,
 };
-const DURATION = 11;
+const DURATION = 18;
 const FOV = 30, CAM_Z = 10;
 const VIEW_H = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const PIVOT_Y = -VIEW_H / 2;
@@ -953,7 +952,7 @@ function buildFlow(srcLocal, tipLocal){
   });
 
   flow = {
-    ringAt: main[Math.floor((main.length-1)*0.18)].p.clone().applyMatrix4(toLocal),
+    path: new THREE.CatmullRomCurve3(main.map(q => q.p.clone().applyMatrix4(toLocal))),
     group, streams, src, end, bottomEnds, bottomBuds, load: bottomEnds.map(() => 0.5),
     handX: (wristX - (full.min.x + full.max.x)/2), r0, bud, splash, splashCore, box: full,
     timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
@@ -994,7 +993,7 @@ function spawnBottomDrop(idx){
 }
 
 function burst(n = 14){
-  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 9.4)) return;
+  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 16.4)) return;
   flow.queue = Math.min(14, flow.queue + Math.ceil(n/3));
 }
 
@@ -1086,10 +1085,9 @@ function updateBlood(dt, dripping, t){
   });
 }
 
-/* ============ OBJEK TAMBAHAN 3D: RANTAI & KAWAT DURI MENGILAP ============ */
+/* ============ OBJEK TAMBAHAN 3D: RANTAI MENGILAP ============ */
 const decor = new THREE.Group();
-const wireRig = new THREE.Group();
-scene.add(decor, wireRig);
+scene.add(decor);
 
 const metal = (color, roughness, env) => {
   const m = new THREE.MeshPhysicalMaterial({
@@ -1105,19 +1103,17 @@ const metal = (color, roughness, env) => {
   return m;
 };
 const chainMat = metal('#c8c8d4', 0.08, 1.85);
-const wireMat  = metal('#a4a4b2', 0.11, 1.75);
 
 const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 8, 18);
 const chainPaths = [];   // { curve, glint }
 
 // rantai dalam koordinat sayap kanan (sayap kiri otomatis tercermin)
-function buildChain(w){
-  const xa = w*0.23, xb = w*0.07, yc = 0.08, pts = [];
+function buildChain(w, [ka, kb, r0, r1, turns, lean]){
+  const xa = w*ka, xb = w*kb, yc = 0.08, pts = [];
   const bend = x => 0.62*Math.pow(Math.max(0, x)/(w*0.45), 2);
-  pts.push(new THREE.Vector3(xa - 0.30, 3.3, 0.05), new THREE.Vector3(xa - 0.08, 1.7, 0.12));
-  const turns = 1.5;
+  pts.push(new THREE.Vector3(xa + lean, 3.3, 0.05), new THREE.Vector3(xa + lean*0.25, 1.7, 0.12));
   for (let i = 0; i <= 36; i++){
-    const u = i/36, x = lerp(xa, xb, u), a = Math.PI/2 - u*turns*Math.PI*2, ry = lerp(0.70, 0.48, u);
+    const u = i/36, x = lerp(xa, xb, u), a = Math.PI/2 - u*turns*Math.PI*2, ry = lerp(r0, r1, u);
     pts.push(new THREE.Vector3(x, yc + Math.sin(a)*ry, bend(x) + 0.05 + Math.cos(a)*0.36));
   }
   pts.push(new THREE.Vector3(xb - 0.04, yc - 0.85, bend(xb) + 0.08), new THREE.Vector3(xb - 0.06, yc - 1.25, bend(xb) + 0.06));
@@ -1136,68 +1132,7 @@ function buildChain(w){
   return { mesh: joined(parts, chainMat), curve };
 }
 
-let wireAt = null;
-const wireGlints = [];
-// kotak huruf: irisan paling atas yang lebar (tangan di bawahnya jauh lebih sempit)
-function letterBox(box){
-  const w = box.max.x - box.min.x, h = box.max.y - box.min.y, N = 80, step = h/N;
-  const rows = Array.from({ length: N }, () => []);
-  sampleVertices(model, 20000).forEach(v => rows[Math.min(N-1, Math.max(0, Math.floor((box.max.y - v.y)/step)))].push(v));
-  const used = [];
-  let started = false;
-  for (const row of rows){
-    const xs = row.map(v => v.x);
-    const wide = row.length > 1 && Math.max(...xs) - Math.min(...xs) > w*0.6;
-    if (wide) started = true;
-    if (started && (!wide || used.length*step > w*0.42)) break;
-    if (wide) used.push(row);
-  }
-  const out = new THREE.Box3().setFromPoints(used.flat());
-  if (out.isEmpty() || out.max.y - out.min.y < w*0.10)   // cadangan bila deteksi gagal
-    out.set(new THREE.Vector3(box.min.x, box.max.y - w*0.30, -0.2), new THREE.Vector3(box.max.x, box.max.y, 0.3));
-  return out;
-}
-
-function buildWire(box){
-  wireRig.clear();
-  const b = letterBox(box);
-  const cy = (b.min.y + b.max.y)/2 - PIVOT_Y, cz = (b.min.z + b.max.z)/2;
-  const ry = (b.max.y - b.min.y)/2 + 0.07, rz = (b.max.z - b.min.z)/2 + 0.07;
-  const sq = v => Math.sign(v)*Math.pow(Math.abs(v), 0.65);   // penampang agak kotak, pas memeluk huruf
-  const at = u => {
-    const a = u*Math.PI*2*3.5 + 0.6;
-    return new THREE.Vector3(
-      lerp(b.min.x - 0.16, b.max.x + 0.16, u),
-      cy + sq(Math.sin(a))*ry*(1 + 0.05*Math.sin(u*23)),
-      cz + sq(Math.cos(a))*rz);
-  };
-  wireAt = at;
-  wireRig.add(...wireGlints);
-  const N = 1100;
-  [0, Math.PI].forEach(phase => {
-    const pts = Array.from({ length: N + 1 }, (_, i) => {
-      const u = i/N, p = at(u), tw = u*760 + phase;
-      p.x += Math.cos(tw)*0.022; p.y += Math.sin(tw)*0.022; p.z += Math.sin(tw)*Math.cos(tw)*0.030;
-      return p;
-    });
-    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N, 0.013, 5, false), wireMat));
-  });
-  const barbGeo = new THREE.ConeGeometry(0.018, 0.15, 6);
-  barbGeo.translate(0, 0.075, 0);
-  const barbs = [];
-  for (let i = 0; i < 44; i++){
-    const q = at((i + 0.5)/44);
-    for (let k = 0; k < 4; k++){
-      const g = barbGeo.clone();
-      g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(k % 2 ? 0.5 : -0.5, 0, k*Math.PI/2 + 0.75 + i)));
-      g.translate(q.x, q.y, q.z);
-      barbs.push(g);
-    }
-  }
-  wireRig.add(joined(barbs, wireMat));
-}
-
-/* ---- kilau berjalan di kawat & rantai, serta bara merah melayang ---- */
+/* ---- kilau berjalan di rantai, serta bara merah melayang ---- */
 function glowTexture(cross){
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -1215,7 +1150,6 @@ const glintTex = glowTexture(true);
 const makeGlint = () => new THREE.Sprite(new THREE.SpriteMaterial({
   map: glintTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffd8d8'
 }));
-wireGlints.push(makeGlint(), makeGlint(), makeGlint());
 
 const EMBERS = 80, emberRand = seeded(909);
 const emberBase = Array.from({ length: EMBERS }, () => ({
@@ -1229,11 +1163,6 @@ scene.add(embers);
 
 function updateShine(t, clock, lit){
   const flash = ph => Math.pow(Math.max(0, Math.sin(clock*1.7 + ph)), 3);
-  wireGlints.forEach((g, i) => {
-    if (wireAt){ g.position.copy(wireAt((clock*0.09 + i/3) % 1)); g.position.z += 0.05; }
-    g.scale.setScalar(0.18 + flash(i*2.1)*0.42);
-    g.material.opacity = lit * (0.35 + 0.65*flash(i*2.1));
-  });
   chainPaths.forEach((c, i) => {
     c.glint.position.copy(c.curve.getPointAt((clock*0.16 + i*0.5) % 1));
     c.glint.position.z += 0.08;
@@ -1318,6 +1247,7 @@ let wings = [], sigil = null;
 
 function buildHalo(box){
   wingPair.clear(); sigilHolder.clear(); chainPaths.length = 0;
+  letters = letterBox(box);
   const w = box.max.x - box.min.x;
   const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y;
   sigil = buildSigil(w*0.205);
@@ -1332,9 +1262,12 @@ function buildHalo(box){
     g.position.set(cx + side*w*0.36, cy, box.min.z - 0.35);
     g.scale.x = side;
     g.add(buildWing(w));
-    const chain = buildChain(w), glint = makeGlint();
-    g.add(chain.mesh, glint);
-    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
+    // dua rantai per sayap: satu di pangkal, satu di bagian luar
+    [[0.21, 0.05, 0.70, 0.48, 1.5, -0.30], [0.43, 0.24, 0.86, 0.66, 1.5, 0.25]].forEach(shape => {
+      const chain = buildChain(w, shape), glint = makeGlint();
+      g.add(chain.mesh, glint);
+      chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
+    });
     wingPair.add(g);
     return { g, side };
   });
@@ -1370,18 +1303,15 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
 
 function updateDecor(t, clock, s, film, sunGlint){
   const enter = easeOutCubic(range(t, 0.6, 2.8));
-  const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
-  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
+  const leave = film ? easeInOut(range(t, 16.0, 17.4)) : 0;
+  const body = film ? 1 - smooth(range(t, 16.4, 17.45)) : 1;
   const lit = smooth(range(t, 0, 2.2)) * body;
-  for (const m of [chainMat, wireMat]){
+  for (const m of [chainMat]){
     m.color.copy(m.userData.color).multiplyScalar(body);
     m.envMapIntensity = m.userData.env * lit * (1 + sunGlint * 0.55);
     if (m.envMapRotation) m.envMapRotation.set(0, s * 0.42, 0);
     m.clearcoat = Math.max(0.001, body);
   }
-  wireRig.visible = CONFIG.wire && body > 0.01;
-  wireRig.position.copy(rig.position);
-  wireRig.rotation.copy(rig.rotation);
   updateShine(t, clock, lit);
   updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit);
 }
@@ -1427,30 +1357,93 @@ function readBass(){
 /* ============ TIMELINE ============ */
 const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, exporting: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
 
-/* ---- sorotan kamera: teks BERLIN (dtk 3.2-5.6) lalu cincin (dtk 5.6-8.2) ---- */
+/* ---- sorotan kamera: huruf B sampai N, lalu tangan dari atas -> cincin -> bawah ---- */
+let letters = null;
+// kotak huruf: irisan paling atas yang lebar (tangan di bawahnya jauh lebih sempit)
+function letterBox(box){
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y, N = 80, step = h/N;
+  const rows = Array.from({ length: N }, () => []);
+  sampleVertices(model, 20000).forEach(v => rows[Math.min(N-1, Math.max(0, Math.floor((box.max.y - v.y)/step)))].push(v));
+  const used = [];
+  let started = false;
+  for (const row of rows){
+    let lo = 1e9, hi = -1e9;
+    row.forEach(v => { lo = Math.min(lo, v.x); hi = Math.max(hi, v.x); });
+    const wide = hi - lo > w*0.6;
+    if (wide) started = true;
+    if (started && (!wide || used.length*step > w*0.42)) break;
+    if (wide) used.push(row);
+  }
+  const out = new THREE.Box3().setFromPoints(used.flat());
+  if (out.isEmpty() || out.max.y - out.min.y < w*0.10)   // cadangan bila deteksi gagal
+    out.set(new THREE.Vector3(box.min.x, box.max.y - w*0.30, -0.2), new THREE.Vector3(box.max.x, box.max.y, 0.3));
+  return out;
+}
+
+// silau lembut + bintang kilap + lampu kecil yang menyapu logam
+const shineLight = new THREE.PointLight('#fff1e8', 0, 5, 2);
+scene.add(shineLight);
+const shineSprite = (map, color) => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, opacity: 0,
+    depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+  sp.renderOrder = 30; sp.visible = false; scene.add(sp);
+  return sp;
+};
+const softGlare = shineSprite(glowTexture(false), '#ffb8a8');
+const sparkles = [0, 1, 2].map(() => shineSprite(glowTexture(true), '#fff4ee'));
+
+function setShine(k, at, clock, spread, size){
+  const on = k > 0.01;
+  softGlare.visible = on; sparkles.forEach(sp => sp.visible = on);
+  shineLight.intensity = 3.2*k;
+  seq.shine = k;
+  if (!on) return;
+  shineLight.position.set(at.x + Math.sin(clock*2.4)*spread*1.6, at.y + 0.35, at.z + 0.75);
+  softGlare.position.set(at.x + Math.sin(clock*1.3)*spread, at.y + spread*0.4, at.z + 0.3);
+  softGlare.scale.setScalar(size*3.0);
+  softGlare.material.opacity = k*0.16;
+  const off = [[-0.9, 0.55], [0.75, -0.25], [0.15, 0.9]];
+  sparkles.forEach((sp, i) => {
+    const flash = Math.pow(Math.max(0, Math.sin(clock*3.1 + i*2.1)), 4);
+    sp.position.set(at.x + off[i][0]*spread, at.y + off[i][1]*spread, at.z + 0.25);
+    sp.scale.setScalar(size*(0.35 + 0.65*flash));
+    sp.material.opacity = k*0.75*flash;
+  });
+}
+
 const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-function applyShots(t){
-  const swap = smooth(range(t, 5.2, 6.2));
-  const kText = smooth(range(t, 3.0, 4.0)) * (1 - swap);
-  const kRing = swap * (1 - smooth(range(t, 7.9, 8.9)));
-  const base = 1 - kText - kRing;
-  if (!CONFIG.closeup || !flow || base > 0.999) return;
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+function applyShots(t, clock){
+  const swap = smooth(range(t, 8.2, 9.6));
+  const kText = smooth(range(t, 3.4, 4.4)) * (1 - swap);
+  const kHand = swap * (1 - smooth(range(t, 13.9, 15.0)));
+  const base = 1 - kText - kHand;
+  if (!CONFIG.closeup || !flow || !letters || base > 0.999) return setShine(0);
   rig.updateMatrixWorld(true);
   camPos.copy(camera.position).multiplyScalar(base);
   camLook.copy(controls.target).multiplyScalar(base);
-  const box = flow.box, w = box.max.x - box.min.x;
   const add = (look, angle, lift, dist, k) => {
     shotPos.set(Math.sin(angle)*dist, lift, Math.cos(angle)*dist).add(look);
     camPos.addScaledVector(shotPos, k);
     camLook.addScaledVector(look, k);
   };
-  if (kText > 0){   // teks: berputar pelan dari kiri ke kanan
-    rig.localToWorld(shotLook.set((box.min.x + box.max.x)/2, box.max.y - w*0.21 - PIVOT_Y, box.max.z*0.4));
-    add(shotLook, lerp(-0.42, 0.34, range(t, 3.0, 6.2)), -0.25, w*1.28, kText);
+  if (kText > 0){   // berhenti sebentar di tiap huruf: B, E, R, L, I, N
+    const u = range(t, 4.4, 8.2)*5, i = Math.min(4, Math.floor(u));
+    const x = lerp(letters.min.x, letters.max.x, (i + smooth(clamp01((u - i - 0.3)/0.7)) + 0.5)/6);
+    rig.localToWorld(shotLook.set(x, (letters.min.y + letters.max.y)/2 - PIVOT_Y, letters.max.z));
+    add(shotLook, lerp(-0.30, 0.30, range(t, 3.4, 8.8)), -0.15, 3.3, kText);
+    setShine(kText, shotLook, clock, 0.36, 0.55);
   }
-  if (kRing > 0){   // cincin: mendekat dari kanan ke kiri
-    rig.localToWorld(shotLook.copy(flow.ringAt));
-    add(shotLook, lerp(0.50, -0.30, range(t, 5.2, 8.9)), 0.30, lerp(4.1, 3.3, range(t, 5.6, 8.2)), kRing);
+  if (kHand > 0){   // ujung jari -> cincin (berhenti sebentar) -> turun sampai bawah
+    const start = flow.path.getPointAt(0);
+    const down = smooth(range(t, 9.6, 10.9)), rest = easeInOut(range(t, 12.1, 13.9));
+    tmpA.copy(start); tmpA.y += lerp(0.95, 0.08, down);
+    flow.path.getPointAt(rest, tmpB); tmpB.y += 0.08*(1 - rest);
+    rig.localToWorld(shotLook.copy(rest > 0 ? tmpB : tmpA));
+    const push = smooth(range(t, 10.9, 12.1)) * (1 - rest);
+    add(shotLook, lerp(0.40, -0.28, range(t, 8.8, 14.5)), 0.25, 3.1 - push*0.45, kHand);
+    const kRing = kHand * smooth(range(t, 10.3, 11.0)) * (1 - smooth(range(t, 12.2, 12.9)));
+    if (kText <= 0 || kRing > 0) setShine(kRing, shotLook, clock, 0.13, 0.30);
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
@@ -1475,12 +1468,12 @@ function update(dt){
 
   const intro = range(t, 0, 2.2);
   const level = smooth(intro);
-  const sink = film ? easeInOut(range(t, 9.15, 10.85)) : 0;
-  const eclipse = film ? smooth(range(t, 9.0, 10.65)) : 0;
+  const sink = film ? easeInOut(range(t, 16.15, 17.85)) : 0;
+  const eclipse = film ? smooth(range(t, 16.0, 17.65)) : 0;
   const warm = smooth(range(t, 3.2, 4.8));
 
   if (!seq.pulsed && t >= 5.5){ seq.pulsed = true; seq.pulseAt = t; burst(16); }
-  if (film && !seq.heavy && t >= 9.0){ seq.heavy = true; burst(26); }
+  if (film && !seq.heavy && t >= 16.0){ seq.heavy = true; burst(26); }
   const age = t - seq.pulseAt;
   const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
 
@@ -1493,7 +1486,7 @@ function update(dt){
   rig.position.y = PIVOT_Y + float - (1 - easeOutCubic(intro)) * 3.6 - sink * 4.3;
 
   let dolly = lerp(1.16, 1, easeOutCubic(intro));
-  if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 9, 11)));
+  if (film) dolly = lerp(dolly, 1.14, easeInOut(range(t, 16, 18)));
   if (seq.camBase) camera.position.copy(seq.camBase);   // lepas sorotan frame sebelumnya
   camera.position.sub(controls.target).multiplyScalar(dolly / seq.dolly).add(controls.target);
   camera.position.x = Math.sin(clock * 0.75) * 0.55;
@@ -1501,7 +1494,7 @@ function update(dt){
   seq.dolly = dolly;
   controls.update();
   seq.camBase = (seq.camBase || new THREE.Vector3()).copy(camera.position);
-  if (film) applyShots(t);
+  applyShots(film ? t : -1, clock);
 
   shared.uTime.value = clock;
   shared.uSway.value = s;
@@ -1513,8 +1506,8 @@ function update(dt){
   shared.uSunGlint.value = sunGlint;
   updateClouds(clock, s, level, warm, eclipse, sink);
 
-  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
-  const rimOut = film ? 1 - smooth(range(t, 10.35, 10.85)) : 1;
+  const body = film ? 1 - smooth(range(t, 16.4, 17.45)) : 1;
+  const rimOut = film ? 1 - smooth(range(t, 17.35, 17.85)) : 1;
   fx.uBody.value = body * (0.1 + 0.9*level);
   fx.uRim.value = (0.95 + eclipse*1.4) * level * rimOut;
   fx.uSun.value = sunGlint * body;
@@ -1540,15 +1533,15 @@ function update(dt){
     mat.clearcoat = Math.max(0.001, body);
   }
 
-  const dripping = t >= 2.2 && (!film || t < 9.35);
+  const dripping = t >= 2.2 && (!film || t < 16.35);
   updateBlood(step, dripping, t);
   updateDecor(t, clock, s, film, sunGlint);
-  if (flow) flow.group.visible = !(film && t > 10.45);
+  if (flow) flow.group.visible = !(film && t > 17.45);
 
-  bloom.strength = 0.13 + sunGlint * 0.09;
+  bloom.strength = 0.13 + sunGlint * 0.09 + (seq.shine || 0) * 0.07;
   shared.uFlare.value = CONFIG.flare * level * (1 - eclipse);
 
-  const starAlpha = smooth(range(t, 1.0, 2.4)) * (film ? 1 - smooth(range(t, 9, 10.2)) : 1);
+  const starAlpha = smooth(range(t, 1.0, 2.4)) * (film ? 1 - smooth(range(t, 16, 17.2)) : 1);
   stars3D.forEach(st => {
     const tw = 0.88 + 0.12 * Math.sin(clock * 2.1 + st.ph) + bass * 0.35 + pulse * 0.25;
     st.group.visible = starAlpha > 0.01;
@@ -1568,13 +1561,13 @@ function update(dt){
     );
   });
 
-  $('endTitle').style.opacity = film ? smooth(range(t, 10.2, 10.55)) * (1 - smooth(range(t, 10.65, 11))) : 0;
+  $('endTitle').style.opacity = film ? smooth(range(t, 17.2, 17.55)) * (1 - smooth(range(t, 17.65, 18))) : 0;
   grain.uniforms.uTime.value = clock;
-  grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 10.7, 10.95)) : 1;
+  grain.uniforms.uFade.value = film ? 1 - smooth(range(t, 17.7, 17.95)) : 1;
 
   $('bar').style.transform = `scaleX(${film ? t / DURATION : 1})`;
-  $('time').textContent = film ? `${t.toFixed(1).padStart(4, '0')} / 11.0` : `${t.toFixed(1)}s`;
-  $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 9 ? 'SHOWCASE' : t < 11 ? 'ABYSSAL SINK' : 'SELESAI';
+  $('time').textContent = film ? `${t.toFixed(1).padStart(4, '0')} / 18.0` : `${t.toFixed(1)}s`;
+  $('phase').textContent = !film ? 'LOOP BEBAS' : t < 2.2 ? 'INTRO' : t < 16 ? 'SHOWCASE' : t < 18 ? 'ABYSSAL SINK' : 'SELESAI';
 }
 
 /* ============ EXPORT VIDEO 1080p HD 60FPS CFR (WEBCODECS + FALLBACK REALTIME) ============ */
@@ -1779,7 +1772,7 @@ async function runExport() {
       };
     });
 
-    recSub.textContent = 'Merekam Real-Time 720p (11 Detik)...';
+    recSub.textContent = 'Merekam Real-Time 720p (18 Detik)...';
     seq.mode = '11s';
     replay();
     update(0);
@@ -1865,9 +1858,9 @@ $('bReplay').onclick = () => { replay(); hideUI(); };
 $('bPause').onclick = () => { seq.paused = !seq.paused; $('bPause').textContent = seq.paused ? 'Lanjut' : 'Pause'; };
 $('bMode').onclick = () => {
   seq.mode = seq.mode === '11s' ? 'loop' : '11s';
-  $('bMode').textContent = seq.mode === '11s' ? 'Mode: 11s' : 'Mode: Loop Bebas';
+  $('bMode').textContent = seq.mode === '11s' ? 'Mode: 18s' : 'Mode: Loop Bebas';
   if (seq.mode === '11s') replay();
-  else if (seq.t > 9) { seq.t = 2.2; seq.pulsed = true; }
+  else if (seq.t > 16) { seq.t = 2.2; seq.pulsed = true; }
 };
 $('bMusic').onclick = toggleMusic;
 $('bExport').onclick = exportVideo60FPS;
@@ -1984,7 +1977,7 @@ async function onModel(gltf){
     toast('Efek darah gagal: ' + err.message, 8000);
   }
 
-  if (flow){ buildWire(flow.box); buildHalo(flow.box); }
+  if (flow) buildHalo(flow.box);
 
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
