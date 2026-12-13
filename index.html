@@ -116,15 +116,18 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 /* ============ PENGATURAN KOMPOSISI ============ */
 const CONFIG = {
   textWidth: 0.59,
-  bottomBleed: -0.04,
-  topLimit: 0.85,
-  offsetY: 0.15,
+  bottomBleed: 0.03,
+  topLimit: 0.89,
+  offsetY: 0,
   swayPeriod: 5.6,
   exposure: 0.94,
   cloudDensity: 1.25,
   flare: 0.85,
   bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
   paths: null,         // jalur darah; null = bawaan (dari foto contoh). Tekan V untuk menyalin jalur Anda
+  chains: true,        // rantai menjuntai kiri-kanan
+  wire: true,          // kawat duri di belakang tulisan
+  butterflies: true,   // kupu-kupu di sisi kiri
   ringZoom: 0.55,      // seberapa dekat kamera ke cincin (0 = mati)
   cloudBlood: 1,       // seberapa merah awan saat darah sampai bawah (0 = mati)
 };
@@ -522,7 +525,7 @@ function sampleVertices(root, max = 6000){
 }
 
 function fitModel(){
-  rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
+  rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);   // hitung di titik nol
   fitGroup.position.set(0, 0, 0); fitGroup.scale.setScalar(1);
 
   const box = new THREE.Box3().setFromPoints(sampleVertices(model));
@@ -553,6 +556,7 @@ function fitModel(){
   }
   fitGroup.scale.setScalar(s);
   fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
+  rig.position.y = PIVOT_Y;
   rig.updateMatrixWorld(true);
 }
 
@@ -975,6 +979,140 @@ function updateBlood(dt, dripping, t){
   });
 }
 
+/* ============ OBJEK TAMBAHAN 3D: rantai, kawat duri, kupu-kupu ============ */
+const decor = new THREE.Group();     // rantai & kupu-kupu
+const wireRig = new THREE.Group();   // ikut gerak tulisan, tanpa mengganggu perhitungan jalur darah
+scene.add(decor, wireRig);
+const metal = (color, roughness, env) => {
+  const m = new THREE.MeshPhysicalMaterial({ color, metalness: 1, roughness, envMap: envTex, envMapIntensity: env });
+  m.userData = { color: new THREE.Color(color), env };
+  return m;
+};
+const chainMat = metal('#9a9aa4', 0.14, 1.1);
+const wireMat  = metal('#6c6c76', 0.22, 0.9);
+const wingMat  = new THREE.MeshPhysicalMaterial({ color: '#07070a', metalness: 0.4, roughness: 0.3, clearcoat: 1, envMap: envTex, envMapIntensity: 0.7, side: THREE.DoubleSide });
+wingMat.userData = { color: new THREE.Color('#07070a'), env: 0.7 };
+const wingEdgeMat = new THREE.MeshBasicMaterial({ color: '#d0080c' });
+
+/* ---- rantai menjuntai ---- */
+const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 10, 24);
+const chains = [ // x, z, jumlah mata, fase
+  [-4.05, -1.0, 17, 0.0], [-4.55, -2.2, 12, 1.9], [4.1, -1.1, 14, 3.4], [4.65, -2.3, 19, 5.0],
+].map(([x, z, count, ph]) => {
+  const g = new THREE.Group();
+  for (let i = 0; i < count; i++){
+    const link = new THREE.Mesh(linkGeo, chainMat);
+    link.position.y = -i*0.23;
+    link.scale.set(0.85, 1.4, 1);
+    link.rotation.y = i % 2 ? Math.PI*0.44 : -0.1;
+    g.add(link);
+  }
+  decor.add(g);
+  return { g, x, z, ph, top: 3.55 };
+});
+
+/* ---- kupu-kupu ---- */
+function wingShape(){
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.08);
+  s.bezierCurveTo(0.25, 0.75, 0.9, 1.05, 1.12, 0.86);   // sayap atas runcing
+  s.bezierCurveTo(1.0, 0.55, 0.82, 0.22, 0.45, 0.02);
+  s.bezierCurveTo(0.85, -0.12, 0.82, -0.52, 0.55, -0.68);
+  s.lineTo(0.5, -0.95);                                  // ekor
+  s.bezierCurveTo(0.34, -0.66, 0.08, -0.42, 0, -0.1);
+  return s;
+}
+const wingSh = wingShape();
+const wingGeo = new THREE.ShapeGeometry(wingSh, 24);
+const rimPts = wingSh.getPoints(24).map(p => new THREE.Vector3(p.x, p.y, 0));
+const edgeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 160, 0.024, 6, true);
+const bodyGeo = new THREE.SphereGeometry(1, 16, 12);
+const butterflies = [ // x, y, z, ukuran, fase
+  [-3.55, -0.25, 0.5, 0.4, 0.0], [-2.75, -1.15, -0.9, 0.3, 2.4],
+].map(([x, y, z, size, ph]) => {
+  const g = new THREE.Group(), body = new THREE.Mesh(bodyGeo, wingMat);
+  body.scale.set(0.07, 0.48, 0.07);
+  g.add(body);
+  const wings = [1, -1].map(side => {
+    const pivot = new THREE.Group(), flip = new THREE.Group();
+    flip.scale.x = side;
+    flip.add(new THREE.Mesh(wingGeo, wingMat), new THREE.Mesh(edgeGeo, wingEdgeMat));
+    pivot.add(flip); g.add(pivot);
+    const tip = new THREE.Mesh(bodyGeo, wingEdgeMat);    // ujung antena
+    tip.position.set(side*0.22, 0.82, 0.05); tip.scale.setScalar(0.035);
+    const ant = new THREE.Mesh(bodyGeo, wingMat);
+    ant.position.set(side*0.11, 0.62, 0.02); ant.scale.set(0.012, 0.24, 0.012); ant.rotation.z = -side*0.5;
+    g.add(ant, tip);
+    return { pivot, side };
+  });
+  decor.add(g);
+  return { g, wings, x, y, z, size, ph };
+});
+
+/* ---- kawat duri melingkar di belakang tulisan ---- */
+function buildWire(box){
+  wireRig.clear();
+  const w = box.max.x - box.min.x;
+  const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y, z = box.min.z - 0.1;
+  const at = a => new THREE.Vector3(
+    cx + Math.cos(a)*w*0.535*(1 + 0.02*Math.sin(a*5)),
+    cy + Math.sin(a)*w*0.205*(1 + 0.07*Math.sin(a*3 + 1)), z);
+  [0, Math.PI].forEach(phase => {          // dua utas dipilin
+    const pts = Array.from({ length: 360 }, (_, i) => {
+      const a = i/360*Math.PI*2, p = at(a), t = a*46 + phase;
+      p.x += Math.cos(a)*Math.cos(t)*0.026; p.y += Math.sin(a)*Math.cos(t)*0.026; p.z += Math.sin(t)*0.026;
+      return p;
+    });
+    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 720, 0.015, 6, true), wireMat));
+  });
+  const barbGeo = new THREE.ConeGeometry(0.02, 0.19, 6);
+  barbGeo.translate(0, 0.095, 0);
+  for (let i = 0; i < 26; i++){
+    const node = new THREE.Group();
+    node.position.copy(at((i + 0.5)/26*Math.PI*2));
+    for (let k = 0; k < 4; k++){
+      const barb = new THREE.Mesh(barbGeo, wireMat);
+      barb.rotation.set(k % 2 ? 0.45 : -0.45, 0, k*Math.PI/2 + 0.75 + i);
+      node.add(barb);
+    }
+    wireRig.add(node);
+  }
+}
+
+function updateDecor(t, clock, s, film){
+  const enter = easeOutCubic(range(t, 0.6, 2.8));
+  const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
+  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
+  const lit = smooth(range(t, 0, 2.2)) * body;
+  for (const m of [chainMat, wireMat, wingMat]){
+    m.color.copy(m.userData.color).multiplyScalar(body);
+    m.envMapIntensity = m.userData.env * lit;
+  }
+  wingMat.clearcoat = Math.max(0.001, body);
+  wingEdgeMat.color.set('#d0080c').multiplyScalar(lit);
+
+  chains.forEach(c => {
+    c.g.visible = CONFIG.chains && body > 0.01;
+    c.g.position.set(c.x, c.top + (1 - enter)*4 + leave*4, c.z);
+    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;   // berlawanan arah tangan
+    c.g.rotation.y = Math.sin(clock*0.45 + c.ph)*0.35;
+  });
+  butterflies.forEach(b => {
+    b.g.visible = CONFIG.butterflies && body > 0.01;
+    const away = (1 - enter) + leave;
+    b.g.position.set(
+      b.x + Math.sin(clock*0.55 + b.ph)*0.28 - away*3,
+      b.y + Math.sin(clock*1.1 + b.ph)*0.2 + Math.sin(clock*5.2 + b.ph)*0.035 + away*1.2, b.z);
+    b.g.rotation.set(-0.35, 0.3 + Math.sin(clock*0.6 + b.ph)*0.3, -0.3 + Math.sin(clock*0.8 + b.ph)*0.18);
+    b.g.scale.setScalar(b.size);
+    const flap = 0.15 + 1.05*(0.5 + 0.5*Math.sin(clock*7 + b.ph));
+    b.wings.forEach(({ pivot, side }) => pivot.rotation.y = -side*flap);
+  });
+  wireRig.visible = CONFIG.wire && body > 0.01;
+  wireRig.position.copy(rig.position);
+  wireRig.rotation.copy(rig.rotation);
+}
+
 /* ============ AUDIO ============ */
 const audio = $('audio');
 let actx, analyser, freq, bass = 0, audioFailed = false;
@@ -1108,6 +1246,7 @@ function update(dt){
 
   const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
+  updateDecor(t, clock, s, film);
   if (flow) flow.group.visible = !drawing && !(film && t > 10.45);
 
   bloom.strength = 0.08;
@@ -1389,6 +1528,8 @@ async function onModel(gltf){
     rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
     toast('Efek darah gagal: ' + err.message, 8000);
   }
+
+  if (flow) buildWire(flow.box);
 
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
