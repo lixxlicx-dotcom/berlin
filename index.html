@@ -1128,6 +1128,35 @@ function buildChain(points){
   return { mesh: joined(parts, chainMat), curve };
 }
 
+// rantai bawah: tiap mata rantai berjalan menyusuri lintasan (merayap seperti ular)
+const crawlGeo = new THREE.TorusGeometry(0.11, 0.044, 10, 20);
+function buildCrawler(points, side){
+  const curve = new THREE.CatmullRomCurve3(points);
+  curve.arcLengthDivisions = 600;
+  const length = curve.getLength(), n = Math.round(length/0.215/2)*2;   // genap supaya selang-selingnya tidak putus
+  const mesh = new THREE.InstancedMesh(crawlGeo, chainMat, n);
+  mesh.frustumCulled = false;
+  const Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tg = new THREE.Vector3();
+  const q = new THREE.Quaternion(), roll = new THREE.Quaternion(), m = new THREE.Matrix4(), sc = new THREE.Vector3();
+  // dir: kiri dan kanan berjalan berlawanan arah; reveal: 0..1, rantai masuk dari sudut
+  const move = (clock, reveal) => {
+    const shift = clock*0.34*(side < 0 ? 1 : -1)/length;
+    for (let i = 0; i < n; i++){
+      const u = (((i/n + shift) % 1) + 1) % 1;
+      curve.getPointAt(u, p);
+      curve.getTangentAt(u, tg);
+      q.setFromUnitVectors(Y, tg);
+      roll.setFromAxisAngle(Y, i % 2 ? Math.PI/2 - 0.28 : -0.28);
+      q.multiply(roll);
+      sc.set(0.92, 1.30, 0.92).multiplyScalar(u <= reveal ? 1 : 0);
+      mesh.setMatrixAt(i, m.compose(p, q, sc));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+  move(0, 0);
+  return { mesh, curve, move };
+}
+
 // satu rantai datang dari sudut layar (side: -1 kiri, 1 kanan; up: 1 atas, -1 bawah)
 // rantai atas melilit sayap, rantai bawah melilit pergelangan tangan
 function cornerChain(side, up, w, cx, cy, zw, wrist){
@@ -1146,13 +1175,15 @@ function cornerChain(side, up, w, cx, cy, zw, wrist){
     const y0 = wrist.y + (side < 0 ? 0.13 : -0.07);
     pts = [screen(1.20, 1.22, 2.9), screen(0.80, 0.90, 2.6),
            new THREE.Vector3(wrist.x + side*(wrist.rx + 0.85), y0 - 0.30, wrist.z + 0.7)];
-    for (let i = 0; i <= 40; i++){
-      const u = i/40, a = u*1.6*Math.PI*2;
+    for (let i = 0; i <= 44; i++){
+      const u = i/44, a = u*1.75*Math.PI*2;
       pts.push(new THREE.Vector3(
-        wrist.x + side*Math.cos(a)*wrist.rx, y0 + u*0.20*side*-1 + Math.sin(a)*0.05, wrist.z + Math.sin(a)*wrist.rz));
+        wrist.x + side*Math.cos(a)*(wrist.rx + 0.03),
+        y0 - side*u*0.32 + Math.sin(a)*0.11,
+        wrist.z + Math.sin(a)*(wrist.rz + 0.10)));
     }
   }
-  return buildChain(pts);
+  return up > 0 ? buildChain(pts) : buildCrawler(pts, side);
 }
 
 // ukuran pergelangan tangan (koordinat rig), supaya lilitan rantai pas
@@ -1358,7 +1389,7 @@ function buildHalo(box){
     const chain = cornerChain(side, up, w, cx, cy, box.min.z - 0.35, wrist), glint = makeGlint();
     chain.mesh.userData.chain = glint.userData.chain = true;
     haloRig.add(chain.mesh, glint);
-    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint });
+    chainPaths.push({ mesh: chain.mesh, curve: chain.curve, glint, move: chain.move });
   }
   buildSparks(w, cx, cy, box.min.z - 0.35);
   wings = [1, -1].map(side => {
@@ -1385,6 +1416,8 @@ function updateExtras(t, clock, s, film, sunGlint, enter, leave, body, lit){
   wingPair.visible = CONFIG.wings;
   chainPaths.forEach(c => { c.mesh.visible = c.glint.visible = CONFIG.chains; });
   updateSparks(clock, lit);
+  const reveal = smooth(range(t, 0.6, 3.4));
+  chainPaths.forEach(c => c.move?.(clock, reveal));
   if (sigil){
     sigil.rotation.z = clock*0.12;
     const [g1, g2] = sigil.userData.gyro;
