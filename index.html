@@ -116,20 +116,19 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 /* ============ PENGATURAN KOMPOSISI ============ */
 const CONFIG = {
   textWidth: 0.59,
-  bottomBleed: 0.03,
-  topLimit: 0.89,
-  offsetY: 0,
+  bottomBleed: -0.04,
+  topLimit: 0.85,
+  offsetY: 0.15,
   swayPeriod: 5.6,
   exposure: 0.94,
-  cloudDensity: 1.5,
+  cloudDensity: 1.5,   // kerapatan awan ditingkatkan agar menyelimuti tangan tanpa celah
   flare: 0.85,
-  bloodColor: '#8f0705', // merah darah pekat mengilap
-  rotY: 0,               // arah hadap model (radian)
-  paths: null,           // jalur darah; null = bawaan (jari tengah -> cincin -> cabang turun)
-  chains: true,          // rantai menjuntai kiri-kanan
-  wire: true,            // kawat duri di belakang tulisan
-  ringZoom: 0.55,        // seberapa dekat kamera ke cincin (0 = mati)
-  cloudBlood: 1,         // seberapa merah awan saat darah sampai bawah (0 = mati)
+  bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
+  // titik ujung jari tengah, relatif terhadap kotak model (x: kiri->kanan, y: bawah->atas)
+  tipX: 0.515,
+  tipY: 0.77,
+  dripHeight: 0.045,   // tinggi asal tetesan (bawah huruf R) di atas ujung jari
+  rotY: 0,
 };
 const DURATION = 11;
 const FOV = 30, CAM_Z = 10;
@@ -348,7 +347,6 @@ CLOUD_LAYERS.forEach((L, li) => {
   });
 });
 
-const cloudStain = { amt: 0, x: 0 };
 function updateClouds(t, s, level, warm, eclipse, sink){
   const wide = Math.max(1, shared.uAspect.value / (16/9));
   const vis = smooth(clamp01(level*1.6)) * (1 - smooth(range(eclipse, 0.35, 0.95)));
@@ -372,10 +370,8 @@ function updateClouds(t, s, level, warm, eclipse, sink){
       const rCol = lerp(L.dark[0], L.warm[0], wMix)*l;
       const gCol = lerp(L.dark[1], L.warm[1], wMix)*l;
       const bCol = lerp(L.dark[2], L.warm[2], wMix)*l;
-      const red = cloudStain.amt * Math.exp(-Math.pow((c.cluster.position.x - cloudStain.x)/1.5, 2));
-      const r2 = lerp(rCol, 0.55*l, red), g2 = lerp(gCol, 0.015, red), b2 = lerp(bCol, 0.02, red);
-      c.matA.color.setRGB(r2, g2, b2, THREE.SRGBColorSpace);
-      c.matB.color.setRGB(r2*0.72, g2*0.72, b2*0.75, THREE.SRGBColorSpace);
+      c.matA.color.setRGB(rCol, gCol, bCol, THREE.SRGBColorSpace);
+      c.matB.color.setRGB(rCol*0.72, gCol*0.72, bCol*0.75, THREE.SRGBColorSpace);
     });
   });
 }
@@ -511,26 +507,6 @@ function setupMaterials(root){
   });
 }
 
-const isValid = v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
-
-/* ringkasan isi file .glb, untuk mencari penyebab jika ada yang tidak tampil */
-function inspectModel(root){
-  root.updateMatrixWorld(true);
-  const info = { mesh: 0, titik: 0, rusak: 0, lain: 0 }, v = new THREE.Vector3();
-  root.traverse(o => {
-    if (o.isPoints || o.isLine) info.lain++;
-    if (!o.isMesh) return;
-    info.mesh++; o.frustumCulled = false;
-    const n = o.geometry.attributes.position.count;
-    info.titik += n;
-    for (let i = 0; i < n; i++)
-      if (!isValid(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld))) info.rusak++;
-  });
-  info.teks = `mesh ${info.mesh}, titik ${info.titik}, titik rusak ${info.rusak}, objek non-mesh ${info.lain}`;
-  return info;
-}
-let modelInfo = null;
-
 function sampleVertices(root, max = 6000){
   root.updateMatrixWorld(true);
   const meshes = []; let total = 0;
@@ -538,22 +514,18 @@ function sampleVertices(root, max = 6000){
   const step = Math.max(1, Math.floor(total / max)), pts = [];
   meshes.forEach(m => {
     const n = m.geometry.attributes.position.count;
-    for (let i = 0; i < n; i += step){
-      const v = m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld);
-      if (isValid(v)) pts.push(v);
-    }
+    for (let i = 0; i < n; i += step)
+      pts.push(m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
   });
   return pts;
 }
 
 function fitModel(){
-  rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
+  rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
   fitGroup.position.set(0, 0, 0); fitGroup.scale.setScalar(1);
 
   const box = new THREE.Box3().setFromPoints(sampleVertices(model));
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  if (!(size.x > 0 && size.y > 0 && Number.isFinite(size.x + size.y)))
-    throw new Error('model tidak punya bentuk yang bisa diukur (' + (modelInfo?.teks || 'tanpa info') + ')');
   model.position.sub(center);
   const pts = sampleVertices(model);
 
@@ -580,18 +552,18 @@ function fitModel(){
   }
   fitGroup.scale.setScalar(s);
   fitGroup.position.y = y - PIVOT_Y + CONFIG.offsetY;
-  rig.position.y = PIVOT_Y;
   rig.updateMatrixWorld(true);
 }
 
-/* ============ DARAH 3D REALISTIS (MERAH PEKAT MENGILAP, ALUR JARI TENGAH & CINCIN) ============ */
+/* ============ DARAH 3D REALISTIS (KENTAL, GELAP MENGILAP, BASAH) ============ */
 const COLOR_KEY = 'berlin-blood-color';
-const bloodColor = new THREE.Color('#8f0705');
+const bloodColor = new THREE.Color('#9a0b08');
 const bloodProps = () => ({
-  color: bloodColor, envMap: envTex, envMapIntensity: 1.35,
-  roughness: 0.025, metalness: 0.22, clearcoat: 1, clearcoatRoughness: 0.025, ior: 1.42
+  color: bloodColor, envMap: envTex, envMapIntensity: 1.2,
+  roughness: 0.03, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.4
 });
 const bloodMat = new THREE.MeshPhysicalMaterial(bloodProps());
+const wetSheenMat = new THREE.MeshPhysicalMaterial(bloodProps());
 
 const pixelCache = new Map();
 function pixelsOf(tex){
@@ -627,72 +599,44 @@ function surfaceColor(hit){
   }
   return c;
 }
-
+const isRed = c => {
+  const h = c.getHex(THREE.SRGBColorSpace), r = h >> 16 & 255, g = h >> 8 & 255, b = h & 255;
+  return r > 70 && g < r*0.4 && b < r*0.4;
+};
 function setBloodColor(c){
   bloodColor.copy(c);
-  bloodMat.color.copy(c);
+  bloodMat.color.copy(c); wetSheenMat.color.copy(c);
 }
 
-function matchLetterColor(){
+function matchLetterColor(source, w, h){
   let fixed = CONFIG.bloodColor;
   try { fixed = localStorage.getItem(COLOR_KEY) || fixed; } catch {}
-  if (fixed) setBloodColor(new THREE.Color(fixed));
+  if (fixed) return setBloodColor(new THREE.Color(fixed));
+  const ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1), o = new THREE.Vector3(), reds = [];
+  for (let i = -4; i <= 4; i++)
+    for (let j = 0; j <= 6; j++){
+      ray.set(o.set(source.x + i*w*0.012, source.y + j*h*0.028, 20), dir);
+      const hit = ray.intersectObject(model, true)[0];
+      if (!hit) continue;
+      const c = surfaceColor(hit);
+      if (isRed(c)) reds.push(c);
+    }
+  if (reds.length < 3) return toast('Merah huruf R tidak terbaca. Tekan P lalu klik huruf R.', 6000);
+  reds.sort((a, b) => a.r - b.r);
+  const mid = reds.slice(Math.floor(reds.length*0.2), Math.ceil(reds.length*0.85));
+  const avg = mid.reduce((a, c) => a.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1/mid.length);
+  setBloodColor(avg);
 }
 
-const ballGeo = new THREE.SphereGeometry(1, 24, 18);
 const dropGeo = (() => {
   const p = [];
   for (let i = 0; i <= 10; i++){ const a = -Math.PI/2 + (i/10)*Math.PI/2; p.push(new THREE.Vector2(Math.max(0, Math.cos(a)), Math.sin(a))); }
   for (let i = 1; i <= 14; i++){ const u = i/14; p.push(new THREE.Vector2(Math.max(0, Math.pow(Math.cos(u*Math.PI/2), 2.1)), u*2.5)); }
-  return new THREE.LatheGeometry(p, 20);
+  return new THREE.LatheGeometry(p, 24);
 })();
-
-function liquidNormalMap(){
-  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'), img = g.createImageData(S, S), R = seeded(777);
-  const waves = Array.from({ length: 9 }, () => ({ fx: Math.round(R()*5)+1, fy: Math.round(R()*5)+1, ph: R()*6.28, a: 0.4 + R()*0.6 }));
-  for (let y = 0; y < S; y++)
-    for (let x = 0; x < S; x++){
-      let dx = 0, dy = 0;
-      for (const w of waves){
-        const c = Math.cos((x*w.fx + y*w.fy)/S*Math.PI*2 + w.ph)*w.a;
-        dx += c*w.fx; dy += c*w.fy;
-      }
-      const n = new THREE.Vector3(-dx*0.048, -dy*0.048, 1).normalize(), i = (y*S + x)*4;
-      img.data.set([(n.x*0.5+0.5)*255, (n.y*0.5+0.5)*255, (n.z*0.5+0.5)*255, 255], i);
-    }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-const wetNormal = liquidNormalMap();
-const ribbonMat = new THREE.MeshPhysicalMaterial({
-  ...bloodProps(), vertexColors: true,
-  normalMap: wetNormal, normalScale: new THREE.Vector2(0.35, 0.35),
-  clearcoatNormalMap: wetNormal, clearcoatNormalScale: new THREE.Vector2(0.22, 0.22)
-});
-const stainMat = new THREE.MeshPhysicalMaterial({
-  ...bloodProps(), roughness: 0.07, transparent: true, opacity: 0.56, depthWrite: false
-});
-
-/* ============ JALUR DARAH (JARI TENGAH -> CINCIN -> CABANG TURUN) ============ */
-const fromPhoto = list => list.map(([x, y]) => [(x - 528)/1527, (y - 155)/1527]);
-const DEFAULT_PATHS = [
-  // Aliran utama: turun dari bawah huruf R ke kuku jari tengah, menyusuri jari tengah, menyilang melewati cincin, lalu memanjang ke bawah
-  { strand: true,  start: 1.5, pts: fromPhoto([[1245,610],[1244,668],[1242,735],[1228,810],[1234,885],[1246,942],[1226,1015],[1205,1095],[1195,1175]]) },
-  // Cabang di bawah cincin: membelah turun ke arah pergelangan tangan seperti pada tangkapan layar
-  { strand: false, start: 2.5, pts: fromPhoto([[1246,942],[1272,1005],[1288,1075],[1295,1155]]) },
-];
-const NAIL = fromPhoto([[1244,668]])[0];
-const RING = fromPhoto([[1246,942]])[0];
-const PATH_KEY = 'berlin-paths-v9';
-const FWD = new THREE.Vector3(0, 0, 1);
+const ballGeo = new THREE.SphereGeometry(1, 24, 18);
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 let flow = null;
-
-function currentPaths(){
-  try { const p = JSON.parse(localStorage.getItem(PATH_KEY)); if (p?.length) return p; } catch {}
-  return CONFIG.paths?.length ? CONFIG.paths : DEFAULT_PATHS;
-}
 
 function surfaceIndex(meshes){
   const tris = [], verts = [];
@@ -700,11 +644,9 @@ function surfaceIndex(meshes){
     const g = m.geometry, n = g.index ? g.index.count : g.attributes.position.count;
     const cache = Array.from({ length: g.attributes.position.count }, (_, i) =>
       m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
-    cache.forEach(v => { if (isValid(v)) verts.push(v); });
-    for (let i = 0; i < n; i += 3){
-      const tri = [0,1,2].map(k => cache[g.index ? g.index.getX(i+k) : i+k]);
-      if (tri.every(v => v && isValid(v))) tris.push(tri);
-    }
+    cache.forEach(v => verts.push(v));
+    for (let i = 0; i < n; i += 3)
+      tris.push([0,1,2].map(k => cache[g.index ? g.index.getX(i+k) : i+k]));
   });
   const box = new THREE.Box3().setFromPoints(verts);
   const N = 96, cw = (box.max.x - box.min.x)/N || 1, ch = (box.max.y - box.min.y)/N || 1;
@@ -739,93 +681,67 @@ function surfaceIndex(meshes){
   return { at, verts, box };
 }
 
-function snap(surf, x, y, z, unit, maxJump){
-  for (let k = 0; k <= 9; k++)
-    for (const side of k ? [-1, 1] : [1]){
-      const hit = surf.at(x + side*k*unit, y);
-      if (hit && (z === null || Math.abs(hit.p.z - z) < maxJump)) return hit.p;
+function walkSurface(surf, start, goalX, yEnd, step, maxJump, wobble, phase){
+  const pts = [start];
+  let x = start.p.x, z = start.p.z, miss = 0;
+  for (let y = start.p.y - step; y > yEnd; y -= step){
+    const prog = (start.p.y - y) / Math.max(1e-6, start.p.y - yEnd);
+    const goal = goalX(prog) + Math.sin(prog*17 + phase) * wobble;
+    let best = null, cost = 1e9;
+    for (const reach of [3, 9]){
+      for (let k = -reach; k <= reach; k++){
+        const hx = x + k*step*0.55, hit = surf.at(hx, y);
+        if (!hit || Math.abs(hit.p.z - z) > maxJump) continue;
+        const c = Math.abs(hit.p.z - z)*1.5 + Math.abs(hx - goal) + Math.abs(k)*step*0.12;
+        if (c < cost){ cost = c; best = hit; }
+      }
+      if (best) break;
+    }
+    if (!best){ if (++miss > 6) break; continue; }
+    miss = 0; x = best.p.x; z = best.p.z; pts.push(best);
+  }
+  return pts;
+}
+
+function findTip(surf, x, y, unit){
+  for (let ring = 0; ring <= 12; ring++)
+    for (let a = 0; a < (ring ? 12 : 1); a++){
+      const hit = surf.at(x + Math.cos(a/12*Math.PI*2)*ring*unit, y - Math.abs(Math.sin(a/12*Math.PI*2))*ring*unit);
+      if (hit) return hit;
     }
   return null;
 }
 
-function centerLine(surf, pts2d, w, h){
-  const guide = new THREE.CatmullRomCurve3(pts2d.map(([x, y]) => new THREE.Vector3(x, y, 0)));
-  const n = Math.max(12, Math.min(150, Math.round(guide.getLength() / (w*0.005))));
-  let z = null;
-  const line = guide.getSpacedPoints(n).map(q => {
-    const hit = snap(surf, q.x, q.y, z, w*0.0045, h*0.075);
-    if (hit) z = hit.z;
-    return new THREE.Vector3(hit ? hit.x : q.x, q.y, hit ? hit.z : (z ?? 0));
-  });
-  for (let pass = 0; pass < 4; pass++)
-    for (let i = 1; i < line.length - 1; i++){
-      line[i].x = (line[i-1].x + 2*line[i].x + line[i+1].x)/4;
-      line[i].z = Math.max(line[i].z, (line[i-1].z + 2*line[i].z + line[i+1].z)/4);
+function makeStream(pts, r0, phase, start, dur){
+  if (pts.length < 4) return null;
+  for (let pass = 0; pass < 3; pass++)
+    for (let i = 1; i < pts.length - 1; i++){
+      pts[i].p.x = (pts[i-1].p.x + 2*pts[i].p.x + pts[i+1].p.x) / 4;
+      pts[i].p.z = Math.max(pts[i].p.z, (pts[i-1].p.z + 2*pts[i].p.z + pts[i+1].p.z) / 4);
     }
-  return line;
-}
-
-function ribbon(surf, line, r0, phase, { wide = 1, depth = 0.85, shade, lift = 0.06, endDrop = true }){
-  const M = 8, pos = [], col = [], uv = [], idx = [], halves = [];
-  let len = 0;
-  line.forEach((c, i) => {
-    const s = i/(line.length - 1);
-    if (i) len += c.distanceTo(line[i-1]);
-    const a0 = line[Math.max(0, i-1)], a1 = line[Math.min(line.length-1, i+1)];
-    const tx = a1.x - a0.x, ty = a1.y - a0.y, l = Math.hypot(tx, ty) || 1;
-    const nx = -ty/l, ny = tx/l;
-    let half = r0 * wide * (1 + 0.32*Math.sin(s*23 + phase) + 0.22*Math.sin(s*57 + phase*2.7));
-    if (endDrop){
-      half *= 1 + 0.65*Math.exp(-Math.pow((s - 0.93)/0.06, 2));
-      if (s > 0.95) half *= Math.sqrt(Math.max(0.03, 1 - Math.pow((s - 0.95)/0.05, 2)));
-    }
-    halves.push(half);
-    for (let j = 0; j <= M; j++){
-      const a = j/M*2 - 1;
-      const x = c.x + nx*a*half, y = c.y + ny*a*half;
-      const hit = surf.at(x, y);
-      const z = hit && Math.abs(hit.p.z - c.z) < r0*6 ? hit.p.z : c.z - a*a*r0;
-      pos.push(x, y, z + half*depth*Math.sqrt(Math.max(0, 1 - a*a)) + r0*lift);
-      const k = shade(s) * (1 + 0.52*Math.pow(a, 4));
-      col.push(k, k, k);
-      uv.push(j/M, len/(r0*7));
-    }
-  });
-  for (let i = 0; i < line.length - 1; i++)
-    for (let j = 0; j < M; j++){
-      const k = i*(M+1) + j;
-      idx.push(k, k+M+1, k+1,  k+M+1, k+M+2, k+1);
-    }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return { geo, halves, rows: line.length - 1, per: M*6 };
-}
-
-function hangingStrand(a, b, r0){
-  const mid = a.clone().lerp(b, 0.5); mid.z = Math.max(a.z, b.z) + r0;
-  const curve = new THREE.CatmullRomCurve3([a, mid, b]);
-  const seg = 40, radial = 10;
+  const curve = new THREE.CatmullRomCurve3(pts.map(q => q.p.clone().addScaledVector(q.n, r0*0.32)));
+  const seg = Math.min(320, pts.length*3), radial = 12;
   const geo = new THREE.TubeGeometry(curve, seg, 1, radial, false);
-  const pos = geo.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  const pos = geo.attributes.position, v = new THREE.Vector3(), center = new THREE.Vector3();
+  const radiusAt = u => r0 * (1.22 - 0.52*u) * (1 + 0.28*Math.sin(u*27 + phase) + 0.14*Math.sin(u*67 + phase*3));
   for (let j = 0; j <= seg; j++){
-    const u = j/seg;
-    curve.getPointAt(u, c);
-    const r = r0 * (0.34 + 1.15*Math.pow(Math.abs(u - 0.5)*2, 3) + 0.45*Math.exp(-Math.pow((u - 0.68)/0.07, 2)));
+    const u = j/seg, n = pts[Math.round(u*(pts.length-1))].n;
+    curve.getPointAt(u, center);
     for (let i = 0; i <= radial; i++){
       const k = j*(radial+1) + i;
-      v.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c);
+      v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(radiusAt(u));
+      v.addScaledVector(n, -v.dot(n)*0.55).add(center);
       pos.setXYZ(k, v.x, v.y, v.z);
     }
   }
   geo.computeVertexNormals();
-  return { geo, curve, seg, per: radial*6 };
+  const mesh = new THREE.Mesh(geo, bloodMat);
+  const head = new THREE.Mesh(ballGeo, bloodMat);
+  mesh.frustumCulled = false;
+  return { curve, mesh, head, seg, radial, radiusAt, start, dur, p: 0 };
 }
 
-function buildFlow(paths = currentPaths()){
+function buildFlow(srcLocal, tipLocal){
   const savedPos = rig.position.clone(), savedRot = rig.rotation.clone();
   rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0); rig.updateMatrixWorld(true);
   if (flow) rig.remove(flow.group);
@@ -835,220 +751,150 @@ function buildFlow(paths = currentPaths()){
   const surf = surfaceIndex(all);
   const full = new THREE.Box3().setFromPoints(sampleVertices(rig));
   const w = full.max.x - full.min.x, h = full.max.y - full.min.y;
-  const r0 = w*0.008;
-  const world = ([u, v]) => [full.min.x + u*w, full.max.y - v*w];
-  const toRig = p => rig.worldToLocal(p.clone());
-  const group = new THREE.Group(); rig.add(group);
-  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; m.frustumCulled = false; group.add(m); return m; };
-  const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
+  const r0 = w*0.0055, step = h*0.011;
 
-  matchLetterColor();
-
-  const streams = [], strands = [];
-  let endX = 0;
-  paths.forEach((path, n) => {
-    const pts = path.pts.map(world);
-    const body = path.strand ? pts.slice(1) : pts;
-    if (body.length < 2) return;
-    const line = centerLine(surf, body, w, h);
-    const start = path.start ?? 1.5 + n*0.8;
-    const main = ribbon(surf, line, r0, n*1.9, { shade: s => lerp(0.82, 0.28, smooth(clamp01(s/0.35))) });
-    const stain = ribbon(surf, line, r0, n*1.9 + 1.3, { wide: 2.0, depth: 0.08, lift: 0.03, endDrop: false, shade: () => 0.26 });
-    main.geo.applyMatrix4(toLocal); stain.geo.applyMatrix4(toLocal);
-    const flowStart = start + (path.strand ? 0.45 : 0);
-    const s = { main, stain, mesh: add(main.geo, ribbonMat), wet: add(stain.geo, stainMat),
-                head: add(ballGeo, bloodMat), line: line.map(toRig), p: 0, q: 0,
-                start: flowStart, dur: Math.max(2.2, 6.8 - flowStart) };
-    s.wet.renderOrder = 1;
-    streams.push(s);
-    endX += line[line.length - 1].x;
-
-    if (path.strand){
-      const [sx, sy] = pts[0];
-      const at = surf.at(sx, sy);
-      const a = new THREE.Vector3(sx, sy, Math.max(at ? at.p.z : line[0].z, line[0].z) + r0);
-      const b = line[0].clone(); b.z += r0*0.8;
-      const hs = hangingStrand(a, b, r0*1.05);
-      hs.geo.applyMatrix4(toLocal);
-      hs.curve.points.forEach(p => p.applyMatrix4(toLocal));
-      hs.curve.updateArcLengths();
-      const bud = add(ballGeo, bloodMat);
-      bud.position.copy(hs.curve.points[0]);
-      strands.push({ ...hs, mesh: add(hs.geo, bloodMat), bud, start });
-    }
-  });
-
-  const [nx, ny] = world(NAIL);
-  const nail = surf.at(nx, ny);
-  let pool = null;
-  if (nail){
-    pool = add(ballGeo, bloodMat);
-    pool.position.copy(toRig(nail.p.clone().addScaledVector(nail.n, r0*0.25)));
-    pool.quaternion.setFromUnitVectors(FWD, nail.n);
+  let tip = null;
+  if (tipLocal){
+    const q = rig.localToWorld(tipLocal.clone());
+    tip = surf.at(q.x, q.y) || { p: q, n: FWD.clone() };
+  } else {
+    tip = findTip(surf, full.min.x + w*CONFIG.tipX, full.min.y + h*CONFIG.tipY, w*0.004);
+  }
+  if (!tip){
+    toast('Jari tengah tidak terdeteksi. Tekan C untuk kalibrasi.', 6000);
+    tip = { p: new THREE.Vector3(full.min.x + w*CONFIG.tipX, full.min.y + h*CONFIG.tipY, full.max.z), n: FWD.clone() };
+  }
+  let source;
+  if (srcLocal) source = rig.localToWorld(srcLocal.clone());
+  else {
+    const y = tip.p.y + h*CONFIG.dripHeight, above = surf.at(tip.p.x, y);
+    source = new THREE.Vector3(tip.p.x, y, Math.max(tip.p.z, above ? above.p.z : tip.p.z) + r0*1.4);
   }
 
-  const [rx, ry] = world(RING);
-  const ringHit = surf.at(rx, ry);
-  const ring = toRig(new THREE.Vector3(rx, ry, ringHit ? ringHit.p.z : full.max.z));
+  matchLetterColor(source, w, h);
 
-  flow = { group, streams, strands, pool, ring, r0, w, h, box: full,
-           wristX: streams.length ? endX/streams.length : 0,
-           timer: 0, queue: 0,
-           falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo, bloodMat), s: null, u: 0 })),
-           beads: Array.from({ length: 10 }, () => ({ m: add(ballGeo, bloodMat), s: null, u: 0, v: 0 })) };
+  const low = surf.verts.filter(v => v.y < full.min.y + h*0.12);
+  const wristX = low.length ? low.reduce((a, v) => a + v.x, 0)/low.length : tip.p.x;
+  const yEnd = full.min.y + h*0.03;
+  const goal = side => prog => lerp(tip.p.x, wristX, smooth(clamp01((prog - 0.45)/0.45))) + side*w*smooth(clamp01(prog/0.35));
+  const main = walkSurface(surf, tip, goal(0), yEnd, step, h*0.045, w*0.0025, 0);
+  const branch = (from, side, phase) =>
+    walkSurface(surf, main[Math.floor((main.length-1)*from)], goal(side), yEnd, step, h*0.06, w*0.004, phase);
+
+  const group = new THREE.Group();
+  rig.add(group);
+  const streams = [
+    makeStream(main.map(q => ({ p: q.p.clone(), n: q.n })), r0, 0, 2.65, 5.2),
+    makeStream(branch(0.22, -0.048, 2).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.72, 2, 4.0, 4.6),
+    makeStream(branch(0.42,  0.040, 4).map(q => ({ p: q.p.clone(), n: q.n })), r0*0.6, 4, 5.3, 3.5),
+  ].filter(Boolean);
+
+  const toLocal = new THREE.Matrix4().copy(rig.matrixWorld).invert();
+  streams.forEach(s => {
+    s.mesh.geometry.applyMatrix4(toLocal);
+    s.curve.points.forEach(p => p.applyMatrix4(toLocal));
+    s.curve.updateArcLengths();
+    group.add(s.mesh, s.head);
+  });
+  const src = source.clone().applyMatrix4(toLocal);
+  const end = tip.p.clone().addScaledVector(tip.n, r0*0.65).applyMatrix4(toLocal);
+
+  const add = (geo, mat = bloodMat) => { const m = new THREE.Mesh(geo, mat); m.visible = false; group.add(m); return m; };
+  const bud = add(ballGeo), splash = add(ballGeo), splashCore = add(ballGeo, wetSheenMat);
+  bud.position.copy(src);
+  splash.position.copy(end);
+  splash.quaternion.setFromUnitVectors(FWD, tip.n);
+  splashCore.position.copy(end);
+  splashCore.quaternion.setFromUnitVectors(FWD, tip.n);
+
+  flow = { group, streams, src, end, r0, bud, splash, splashCore, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
+           falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
+           beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })) };
 
   rig.position.copy(savedPos); rig.rotation.copy(savedRot); rig.updateMatrixWorld(true);
 }
 
 function resetFlow(){
   if (!flow) return;
-  Object.assign(flow, { timer: 0, queue: 0 });
+  Object.assign(flow, { timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0 });
   [...flow.falls, ...flow.beads].forEach(d => d.m.visible = false);
 }
 
-function burst(n = 14){
-  if (!flow || seq.t < 2 || (seq.mode === '11s' && seq.t > 9.4)) return;
-  flow.queue = Math.min(10, flow.queue + Math.ceil(n/3));
+function spawnFall(k = 1){
+  const d = flow.falls.find(d => !d.m.visible);
+  if (d){ d.u = 0; d.k = k; d.m.visible = true; d.m.position.copy(flow.src); }
+}
+function spawnBead(){
+  const live = flow.streams.filter(s => s.p > 0.08);
+  const d = flow.beads.find(d => !d.m.visible);
+  if (!d || !live.length) return;
+  d.s = live[Math.floor(Math.random()*live.length)];
+  d.u = 0; d.v = rand(0.24, 0.48); d.k = rand(1.08, 1.48); d.m.visible = true;
 }
 
-const pick = list => list[Math.floor(Math.random()*list.length)];
+function burst(n = 14){
+  if (!flow || seq.t < 2.2 || (seq.mode === '11s' && seq.t > 9.4)) return;
+  flow.queue = Math.min(12, flow.queue + Math.ceil(n/3));
+}
+
+const tan = new THREE.Vector3();
 function updateBlood(dt, dripping, t){
   if (!flow) return;
-  const { r0 } = flow;
-  flow.strands.forEach(s => {
-    const q = smooth(range(t, s.start, s.start + 0.5));
-    const n = Math.floor(q*s.seg);
-    s.geo.setDrawRange(0, n*s.per);
-    s.mesh.visible = n > 0;
-    const grow = smooth(range(t, s.start - 0.3, s.start + 0.15));
-    s.bud.visible = grow > 0;
-    const breathe = 1 + 0.12*Math.sin(t*3 + s.start*7);
-    s.bud.scale.set(r0*1.6*grow, r0*2.15*grow*breathe, r0*1.3*grow);
-  });
-
+  const { r0, bud, splash, splashCore } = flow;
   flow.streams.forEach(s => {
-    s.p = 1 - Math.pow(1 - range(t, s.start, s.start + s.dur), 1.6);
-    s.q = range(s.p, 0.03, 1);
-    const n = Math.floor(s.p*s.main.rows);
-    s.main.geo.setDrawRange(0, n*s.main.per);
-    s.stain.geo.setDrawRange(0, Math.floor(s.q*s.stain.rows)*s.stain.per);
-    s.mesh.visible = s.wet.visible = s.head.visible = n > 0;
+    const q = range(t, s.start, s.start + s.dur);
+    s.p = 1 - Math.pow(1 - q, 1.4);
+    const n = Math.floor(s.p * s.seg);
+    s.mesh.geometry.setDrawRange(0, n * s.radial * 6);
+    s.mesh.visible = s.head.visible = n > 0;
     if (!n) return;
-    const half = s.main.halves[Math.min(n, Math.floor(s.main.rows*0.93))];
-    s.head.position.copy(s.line[n]); s.head.position.z += half*0.42;
-    s.head.scale.set(half*1.2, half*1.7, half*0.88);
+    const u = n / s.seg, r = s.radiusAt(u);
+    s.curve.getPointAt(u, s.head.position);
+    s.curve.getTangentAt(u, tan);
+    s.head.quaternion.setFromUnitVectors(UP, tan);
+    s.head.scale.set(r*1.45, r*2.3, r*0.78);
   });
 
-  if (flow.pool){
-    const g = smooth(range(t, 1.9, 3.3));
-    flow.pool.visible = g > 0;
-    flow.pool.scale.set(r0*2.1*g, r0*2.7*g, r0*0.8*g);
-  }
-
-  if (dripping && t > 2.0){
-    flow.timer -= dt;
+  if (dripping){
+    flow.timer -= dt; flow.beadTimer -= dt;
     if (flow.timer <= 0){
-      const d = flow.falls.find(d => !d.m.visible), strand = pick(flow.strands);
-      if (d && strand){ d.s = strand; d.u = 0; d.m.visible = true; }
-      const b = flow.beads.find(b => !b.m.visible), live = flow.streams.filter(s => s.p > 0.12);
-      if (b && live.length){ b.s = pick(live); b.u = 0; b.v = rand(0.16, 0.28); b.m.visible = true; }
-      flow.timer = flow.queue > 0 ? 0.13 : rand(0.7, 1.15);
-      if (flow.queue > 0) flow.queue--;
+      spawnFall(1);
+      flow.period = flow.timer = flow.queue > 0 ? 0.11 : rand(0.8, 1.15);
+      if (flow.queue > 0){ flow.queue--; spawnBead(); }
     }
+    if (flow.beadTimer <= 0){ spawnBead(); flow.beadTimer = rand(0.45, 0.85); }
   }
+  const grow = 1 - clamp01(flow.timer / flow.period);
+  bud.visible = dripping;
+  bud.scale.set(r0*(0.85 + grow*0.95), r0*(0.8 + grow*2.1), r0*(0.85 + grow*0.95));
+  bud.position.copy(flow.src); bud.position.y -= r0*grow*1.15;
+
+  flow.hit = Math.max(0, flow.hit - dt*2.5);
   flow.falls.forEach(d => {
     if (!d.m.visible) return;
-    d.u += dt/0.7;
-    if (d.u >= 1){ d.m.visible = false; return; }
-    d.s.curve.getPointAt(d.u*d.u, d.m.position);
-    d.m.scale.set(r0*0.8, r0*1.15, r0*0.8);
+    d.u += dt / 0.42;
+    if (d.u >= 1){ d.m.visible = false; flow.hit = 1; spawnBead(); return; }
+    d.m.position.lerpVectors(flow.src, flow.end, d.u*d.u);
+    const r = r0*1.2*d.k;
+    d.m.scale.set(r * (1 - d.u*0.2), r*(1.2 + d.u*1.3), r * (1 - d.u*0.2));
   });
-  flow.beads.forEach(b => {
-    if (!b.m.visible) return;
-    b.u += dt*b.v;
-    const i = Math.floor(b.u*(b.s.line.length - 1));
-    if (b.u >= b.s.p || i >= b.s.line.length - 1){ b.m.visible = false; return; }
-    const half = b.s.main.halves[i];
-    b.m.position.copy(b.s.line[i]).lerp(b.s.line[i+1], b.u*(b.s.line.length - 1) - i);
-    b.m.position.z += half*0.48;
-    b.m.scale.set(half*0.9, half*1.75, half*0.65);
-  });
-}
 
-/* ============ OBJEK TAMBAHAN 3D: rantai, kawat duri ============ */
-const decor = new THREE.Group();
-const wireRig = new THREE.Group();
-scene.add(decor, wireRig);
-const metal = (color, roughness, env) => {
-  const m = new THREE.MeshPhysicalMaterial({ color, metalness: 1, roughness, envMap: envTex, envMapIntensity: env });
-  m.userData = { color: new THREE.Color(color), env };
-  return m;
-};
-const chainMat = metal('#9a9aa4', 0.14, 1.1);
-const wireMat  = metal('#6c6c76', 0.22, 0.9);
-const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 10, 24);
-const chains = [
-  [-4.05, -1.0, 17, 0.0], [-4.55, -2.2, 12, 1.9], [4.1, -1.1, 14, 3.4], [4.65, -2.3, 19, 5.0],
-].map(([x, z, count, ph]) => {
-  const g = new THREE.Group();
-  for (let i = 0; i < count; i++){
-    const link = new THREE.Mesh(linkGeo, chainMat);
-    link.position.y = -i*0.23;
-    link.scale.set(0.85, 1.4, 1);
-    link.rotation.y = i % 2 ? Math.PI*0.44 : -0.1;
-    g.add(link);
-  }
-  decor.add(g);
-  return { g, x, z, ph, top: 3.55 };
-});
+  const wet = smooth(range(t, 2.55, 3.4));
+  splash.visible = splashCore.visible = wet > 0;
+  const sp = r0 * wet * (1 + flow.hit*0.38);
+  splash.scale.set(sp*2.4, sp*2.1, sp*0.52);
+  splashCore.scale.set(sp*1.5, sp*1.35, sp*0.65);
 
-function buildWire(box){
-  wireRig.clear();
-  const w = box.max.x - box.min.x;
-  const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y, z = box.min.z - 0.1;
-  const at = a => new THREE.Vector3(
-    cx + Math.cos(a)*w*0.535*(1 + 0.02*Math.sin(a*5)),
-    cy + Math.sin(a)*w*0.205*(1 + 0.07*Math.sin(a*3 + 1)), z);
-  [0, Math.PI].forEach(phase => {
-    const pts = Array.from({ length: 360 }, (_, i) => {
-      const a = i/360*Math.PI*2, p = at(a), t = a*46 + phase;
-      p.x += Math.cos(a)*Math.cos(t)*0.026; p.y += Math.sin(a)*Math.cos(t)*0.026; p.z += Math.sin(t)*0.026;
-      return p;
-    });
-    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 720, 0.015, 6, true), wireMat));
+  flow.beads.forEach(d => {
+    if (!d.m.visible) return;
+    d.u += dt * d.v;
+    if (d.u >= d.s.p){ d.m.visible = false; return; }
+    d.s.curve.getPointAt(d.u, d.m.position);
+    d.s.curve.getTangentAt(d.u, tan);
+    d.m.quaternion.setFromUnitVectors(UP, tan);
+    const r = d.s.radiusAt(d.u) * d.k;
+    d.m.scale.set(r*1.15, r*2.4, r*0.65);
   });
-  const barbGeo = new THREE.ConeGeometry(0.02, 0.19, 6);
-  barbGeo.translate(0, 0.095, 0);
-  for (let i = 0; i < 26; i++){
-    const node = new THREE.Group();
-    node.position.copy(at((i + 0.5)/26*Math.PI*2));
-    for (let k = 0; k < 4; k++){
-      const barb = new THREE.Mesh(barbGeo, wireMat);
-      barb.rotation.set(k % 2 ? 0.45 : -0.45, 0, k*Math.PI/2 + 0.75 + i);
-      node.add(barb);
-    }
-    wireRig.add(node);
-  }
-}
-
-function updateDecor(t, clock, s, film){
-  const enter = easeOutCubic(range(t, 0.6, 2.8));
-  const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
-  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
-  const lit = smooth(range(t, 0, 2.2)) * body;
-  for (const m of [chainMat, wireMat]){
-    m.color.copy(m.userData.color).multiplyScalar(body);
-    m.envMapIntensity = m.userData.env * lit;
-  }
-  chains.forEach(c => {
-    c.g.visible = CONFIG.chains && body > 0.01;
-    c.g.position.set(c.x, c.top + (1 - enter)*4 + leave*4, c.z);
-    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;
-    c.g.rotation.y = Math.sin(clock*0.45 + c.ph)*0.35;
-  });
-  wireRig.visible = CONFIG.wire && body > 0.01;
-  wireRig.position.copy(rig.position);
-  wireRig.rotation.copy(rig.rotation);
 }
 
 /* ============ AUDIO ============ */
@@ -1092,19 +938,6 @@ function readBass(){
 /* ============ TIMELINE ============ */
 const seq = { t: 0, clock: 0, mode: '11s', paused: false, ready: false, exporting: false, pulsed: false, heavy: false, pulseAt: -99, dolly: 1 };
 
-const focus = new THREE.Vector3();
-function applyRingZoom(amount){
-  const k = 1 + CONFIG.ringZoom * amount;
-  camera.updateProjectionMatrix();
-  if (flow && k > 1.0001){
-    rig.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-    focus.copy(flow.ring).applyMatrix4(rig.matrixWorld).project(camera);
-    camera.projectionMatrix.premultiply(new THREE.Matrix4().set(
-      k,0,0,-(k-1)*focus.x,  0,k,0,-(k-1)*focus.y,  0,0,1,0,  0,0,0,1));
-  }
-  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-}
-
 function replay(){
   Object.assign(seq, { t: 0, clock: 0, paused: false, pulsed: false, heavy: false, pulseAt: -99 });
   resetFlow();
@@ -1133,7 +966,7 @@ function update(dt){
   const age = t - seq.pulseAt;
   const pulse = age >= 0 ? Math.min(1, age/0.08) * Math.exp(-Math.max(0, age - 0.08)*3.2) : 0;
 
-  const s = drawing ? 0 : Math.sin(clock * Math.PI * 2 / CONFIG.swayPeriod);
+  const s = Math.sin(clock * Math.PI * 2 / CONFIG.swayPeriod);
   rig.rotation.y = s * THREE.MathUtils.degToRad(10);
   rig.rotation.z = -s * THREE.MathUtils.degToRad(2.5);
   const float = Math.sin(clock * 1.25) * 0.035;
@@ -1146,7 +979,6 @@ function update(dt){
   camera.position.y = Math.cos(clock * 0.65) * 0.02;
   seq.dolly = dolly;
   controls.update();
-  applyRingZoom(drawing ? 0 : smooth(range(t, 4.6, 5.8)) * (1 - smooth(range(t, 7.4, 8.8))));
 
   shared.uTime.value = clock;
   shared.uSway.value = s;
@@ -1155,8 +987,6 @@ function update(dt){
   shared.uBass.value = bass;
   shared.uPulse.value = pulse;
   shared.uWarm.value = warm;
-  cloudStain.amt = CONFIG.cloudBlood * smooth(range(t, 5.2, 8.2));
-  cloudStain.x = flow ? flow.wristX : 0;
   updateClouds(clock, s, level, warm, eclipse, sink);
 
   const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
@@ -1175,17 +1005,16 @@ function update(dt){
   const envK = (0.08 + 0.92*level) * body;
   styled.forEach(({ m, env }) => { m.envMapIntensity = env * envK; });
 
-  for (const [mat, k, env] of [[bloodMat, 0.85, 1.25], [ribbonMat, 1.0, 1.25], [stainMat, 0.45, 0.85]]){
+  for (const [mat, k, env] of [[bloodMat, 1, 1.15], [wetSheenMat, 1.1, 1.35]]){
     mat.color.copy(bloodColor).multiplyScalar(k*body);
-    mat.emissive.copy(bloodColor).multiplyScalar(0.03*k*body);
+    mat.emissive.copy(bloodColor).multiplyScalar(0.07*body);
     mat.envMapIntensity = env * body;
     mat.clearcoat = Math.max(0.001, body);
   }
 
-  const dripping = t >= 1.5 && (!film || t < 9.35);
+  const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
-  updateDecor(t, clock, s, film);
-  if (flow) flow.group.visible = !drawing && !(film && t > 10.45);
+  if (flow) flow.group.visible = !(film && t > 10.45);
 
   bloom.strength = 0.08;
   shared.uFlare.value = CONFIG.flare * level * (1 - eclipse) * (1 - 0.5*warm);
@@ -1240,12 +1069,14 @@ async function exportVideo60FPS() {
   const bCtx = bridge.getContext('2d', { alpha: false });
 
   const fps = 60;
+  const totalFrames = DURATION * fps;
+  const dt = 1 / fps;
 
   const candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const mimeType = candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
   const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
-  const stream = bridge.captureStream(fps);
+  const stream = bridge.captureStream(30);
   const recorder = new MediaRecorder(stream, {
     mimeType: mimeType || undefined,
     videoBitsPerSecond: 14_000_000
@@ -1279,16 +1110,12 @@ async function exportVideo60FPS() {
 
   recorder.start();
 
-  const startAt = performance.now();
-  let last = 0;
-  while (last < DURATION) {
-    await new Promise(r => requestAnimationFrame(r));
-    const now = Math.min(DURATION, Math.max(0, (performance.now() - startAt) / 1000));
-    update(now - last);
-    last = now;
+  for (let f = 1; f <= totalFrames; f++) {
+    update(dt);
     composer.render();
     bCtx.drawImage(glCanvas, 0, 0);
-    recPct.textContent = `${Math.round((now / DURATION) * 100)}%`;
+    recPct.textContent = `${Math.round((f / totalFrames) * 100)}%`;
+    await new Promise(r => setTimeout(r, 16));
   }
 
   recorder.stop();
@@ -1343,7 +1170,7 @@ document.addEventListener('fullscreenchange', () => {
   resize();
 });
 
-let down = null, lastTap = 0;
+let down = null, lastTap = 0, calibrating = false;
 renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || seq.exporting) return;
@@ -1351,7 +1178,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   down = null;
   if (!tap || !seq.ready) return;
   if (picking) return pickColor(e);
-  if (drawing) return drawPoint(e);
+  if (calibrating) return calibrate(e);
   const now = performance.now();
   if (locked && now - lastTap < 320) lockUI(false);
   lastTap = now;
@@ -1359,6 +1186,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!locked) showUI();
 });
 
+const SAVE_KEY = 'berlin-blood-v4';
 let picking = false;
 function pickColor(e){
   const r = renderer.domElement.getBoundingClientRect();
@@ -1371,48 +1199,19 @@ function pickColor(e){
   try { localStorage.setItem(COLOR_KEY, '#' + c.getHexString()); } catch {}
   toast('Warna darah: #' + c.getHexString());
 }
-
-let drawing = false, drawn = [], current = [], dots = new THREE.Group();
-const dotGeo = new THREE.SphereGeometry(0.025, 8, 8), dotMat = new THREE.MeshBasicMaterial({ color: '#39ff88', depthTest: false });
-function addDot(local){
-  const m = new THREE.Mesh(dotGeo, dotMat); m.position.copy(local); m.renderOrder = 30; dots.add(m);
-}
-function startDrawing(){
-  drawing = true; drawn = []; current = [];
-  dots.clear(); rig.add(dots);
-  seq.paused = true; seq.t = seq.clock = 8; controls.reset(); seq.dolly = 1;
-  toast('Gambar jalur jari tengah: klik di huruf R, lalu klik kuku jari tengah, cincin, dan ke bawah. Enter = jalur cabang, C = simpan.', 9000);
-}
-function finishPath(){
-  if (current.length < 3) return toast('Minimal 3 titik per jalur.');
-  drawn.push({ strand: drawn.length === 0, pts: current }); current = [];
-  toast(`Jalur ${drawn.length} tersimpan. Gambar cabang berikutnya, atau tekan C untuk selesai.`);
-}
-function endDrawing(){
-  if (current.length >= 3) finishPath();
-  drawing = false; rig.remove(dots);
-  if (drawn.length){
-    try { localStorage.setItem(PATH_KEY, JSON.stringify(drawn)); } catch {}
-    buildFlow(drawn);
-    toast('Jalur baru dipakai. Tekan V untuk menyalin ke CONFIG.paths.', 6000);
-  }
-  replay();
-}
-function drawPoint(e){
+let calibSource = null;
+function calibrate(e){
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left)/r.width*2 - 1, -(e.clientY - r.top)/r.height*2 + 1), camera);
   const hit = ray.intersectObject(model, true)[0];
   if (!hit) return toast('Klik tepat pada objek.');
-  const local = rig.worldToLocal(hit.point.clone());
-  addDot(local);
-  const { box, w } = flow;
-  current.push([+((local.x - box.min.x)/w).toFixed(4), +((box.max.y - local.y - PIVOT_Y)/w).toFixed(4)]);
-}
-async function copyPaths(){
-  const text = `paths: ${JSON.stringify(currentPaths())},`;
-  try { await navigator.clipboard.writeText(text); toast('Disalin. Tempel menggantikan baris "paths" di CONFIG.'); }
-  catch { console.log(text); toast('Salin dari Console (F12).'); }
+  const p = rig.worldToLocal(hit.point.clone()); p.z += 0.03;
+  if (!calibSource){ calibSource = p; return toast('Kalibrasi 2/2: klik ujung (kuku) jari tengah.', 8000); }
+  buildFlow(calibSource, p);
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ s: calibSource.toArray(), t: p.toArray() })); } catch {}
+  calibSource = null; calibrating = false;
+  toast('Jalur darah disimpan. Tekan R untuk mengulang.');
 }
 
 addEventListener('keydown', e => {
@@ -1422,13 +1221,9 @@ addEventListener('keydown', e => {
   else if (k === 'r') replay();
   else if (k === 'm') toggleMusic();
   else if (k === ' '){ e.preventDefault(); $('bPause').click(); }
-  else if (k === 'c'){ if (drawing) endDrawing(); else if (flow) startDrawing(); }
-  else if (k === 'enter' && drawing){ e.preventDefault(); finishPath(); }
-  else if (k === 'backspace' && drawing){ current.pop(); const d = dots.children.at(-1); if (d) dots.remove(d); }
-  else if (k === 'v') copyPaths();
-  else if (k === 'i') toast(modelInfo.teks, 9000);
+  else if (k === 'c'){ calibrating = true; calibSource = null; toast('Kalibrasi 1/2: klik bagian bawah huruf R.', 8000); }
   else if (k === 'p'){ picking = true; toast('Klik bagian merah huruf R.', 8000); }
-  else if (k === 'x'){ try { localStorage.removeItem(PATH_KEY); localStorage.removeItem(COLOR_KEY); } catch {} location.reload(); }
+  else if (k === 'x'){ try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(COLOR_KEY); } catch {} location.reload(); }
 });
 
 /* ============ RESIZE ============ */
@@ -1457,28 +1252,26 @@ function setProgress(p){
 
 async function onModel(gltf){
   model = gltf.scene;
-  model.rotation.y = CONFIG.rotY || 0;
+  model.rotation.y = CONFIG.rotY;
   fitGroup.add(model);
-  modelInfo = inspectModel(model);
-  console.log('berlin.glb:', modelInfo.teks);
   setupMaterials(model);
   fitModel();
 
-  try { buildFlow(); }
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch {}
+  const vec = a => a && new THREE.Vector3().fromArray(a);
+  try { buildFlow(vec(saved?.s), vec(saved?.t)); }
   catch (err){
     console.error(err); flow = null;
     rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
     toast('Efek darah gagal: ' + err.message, 8000);
   }
 
-  if (flow) buildWire(flow.box);
-
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
   $('loader').classList.add('done');
   seq.ready = true;
   replay();
-  if (modelInfo.rusak) toast('Info model: ' + modelInfo.teks, 9000);
 }
 
 function fail(err){
