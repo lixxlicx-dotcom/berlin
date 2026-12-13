@@ -121,14 +121,15 @@ const CONFIG = {
   offsetY: 0.15,
   swayPeriod: 5.6,
   exposure: 0.94,
-  cloudDensity: 1.5,   // kerapatan awan ditingkatkan agar menyelimuti tangan tanpa celah
+  cloudDensity: 1.45,
   flare: 0.85,
   bloodColor: '',      // '' = ambil otomatis dari huruf R; atau isi manual, mis. '#a00a08'
-  // titik ujung jari tengah, relatif terhadap kotak model (x: kiri->kanan, y: bawah->atas)
   tipX: 0.515,
   tipY: 0.77,
-  dripHeight: 0.045,   // tinggi asal tetesan (bawah huruf R) di atas ujung jari
+  dripHeight: 0.045,
   rotY: 0,
+  chains: true,        // rantai mengilap kiri & kanan
+  wire: true,          // kawat duri mengilap di belakang tulisan
 };
 const DURATION = 11;
 const FOV = 30, CAM_Z = 10;
@@ -260,7 +261,7 @@ const bgMat = new THREE.ShaderMaterial({
 const bg = new THREE.Mesh(quadGeo, bgMat);
 bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
 
-/* ============ AWAN 3D VOLUMETRIK RAPAT MENYELIMUTI TANGAN ============ */
+/* ============ AWAN 3D VOLUMETRIK RAPAT (PUNGGUNG TANGAN TERLIHAT, GELANG MERAH TERTUTUP) ============ */
 function seeded(n){ return () => (n = (n * 16807) % 2147483647) / 2147483647; }
 function volumetricCloudTexture(seed){
   const S = 256;
@@ -321,11 +322,11 @@ function volumetricCloudTexture(seed){
 
 const puffs = [volumetricCloudTexture(17), volumetricCloudTexture(83), volumetricCloudTexture(241), volumetricCloudTexture(619)];
 const CLOUD_LAYERS = [
-  { z:-3.8, y:0.20,  size:0.68, n:24, a:0.74, speed: 0.07, sway:0.10, dark:[0.45,0.22,0.24], warm:[0.95,0.52,0.48] },
-  { z:-2.1, y:0.14,  size:0.56, n:28, a:0.88, speed:-0.12, sway:0.19, dark:[0.62,0.44,0.46], warm:[1.10,0.80,0.78] },
-  { z:-0.6, y:0.09,  size:0.48, n:32, a:0.94, speed: 0.16, sway:0.28, dark:[0.74,0.64,0.65], warm:[1.20,0.98,0.96] },
-  { z: 1.5, y:0.04,  size:0.42, n:32, a:0.97, speed:-0.21, sway:0.38, dark:[0.84,0.76,0.77], warm:[1.28,1.10,1.08] },
-  { z: 2.6, y:-0.01, size:0.44, n:28, a:0.99, speed: 0.26, sway:0.48, dark:[0.90,0.85,0.85], warm:[1.34,1.18,1.16] },
+  { z:-3.8, y:0.11,   size:0.62, n:24, a:0.74, speed: 0.07, sway:0.10, dark:[0.45,0.22,0.24], warm:[0.95,0.52,0.48] },
+  { z:-2.1, y:0.055,  size:0.50, n:28, a:0.88, speed:-0.12, sway:0.19, dark:[0.62,0.44,0.46], warm:[1.10,0.80,0.78] },
+  { z:-0.6, y:0.01,   size:0.42, n:32, a:0.94, speed: 0.16, sway:0.28, dark:[0.74,0.64,0.65], warm:[1.20,0.98,0.96] },
+  { z: 1.5, y:-0.035, size:0.35, n:32, a:0.97, speed:-0.21, sway:0.38, dark:[0.84,0.76,0.77], warm:[1.28,1.10,1.08] },
+  { z: 2.6, y:-0.075, size:0.36, n:28, a:0.99, speed: 0.26, sway:0.48, dark:[0.90,0.85,0.85], warm:[1.34,1.18,1.16] },
 ];
 const cloudRand = seeded(4242);
 CLOUD_LAYERS.forEach((L, li) => {
@@ -342,8 +343,8 @@ CLOUD_LAYERS.forEach((L, li) => {
     cluster.add(depth, front);
     cluster.renderOrder = L.z < 0 ? 1 + li : 12 + li;
     scene.add(cluster);
-    return { cluster, matA, matB, u: (i + cloudRand()*0.45) / L.n, dy: (cloudRand()-0.5)*0.11,
-             k: 0.88 + cloudRand()*0.65, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
+    return { cluster, matA, matB, u: (i + cloudRand()*0.45) / L.n, dy: (cloudRand()-0.5)*0.09,
+             k: 0.86 + cloudRand()*0.62, ph: cloudRand()*6.28, flip: cloudRand() < 0.5 ? -1 : 1 };
   });
 });
 
@@ -499,7 +500,7 @@ function setupMaterials(root){
   mats.forEach(m => {
     if (!m.isMeshStandardMaterial) return;
     if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-    const env = 1.05;
+    const env = 1.25;
     m.envMap = envTex;
     m.envMapIntensity = env;
     patchMaterial(m, 0.35);
@@ -807,7 +808,7 @@ function buildFlow(srcLocal, tipLocal){
   splashCore.position.copy(end);
   splashCore.quaternion.setFromUnitVectors(FWD, tip.n);
 
-  flow = { group, streams, src, end, r0, bud, splash, splashCore, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
+  flow = { group, streams, src, end, r0, bud, splash, splashCore, box: full, timer: 0, period: 1, beadTimer: 0, queue: 0, hit: 0,
            falls: Array.from({ length: 14 }, () => ({ m: add(dropGeo), u: 0, k: 1 })),
            beads: Array.from({ length: 24 }, () => ({ m: add(ballGeo, wetSheenMat), s: null, u: 0, v: 0, k: 1 })) };
 
@@ -895,6 +896,93 @@ function updateBlood(dt, dripping, t){
     const r = d.s.radiusAt(d.u) * d.k;
     d.m.scale.set(r*1.15, r*2.4, r*0.65);
   });
+}
+
+/* ============ OBJEK TAMBAHAN 3D: RANTAI & KAWAT DURI MENGILAP ============ */
+const decor = new THREE.Group();
+const wireRig = new THREE.Group();
+scene.add(decor, wireRig);
+
+const metal = (color, roughness, env) => {
+  const m = new THREE.MeshPhysicalMaterial({
+    color,
+    metalness: 1.0,
+    roughness,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    envMap: envTex,
+    envMapIntensity: env
+  });
+  m.userData = { color: new THREE.Color(color), env };
+  return m;
+};
+const chainMat = metal('#b8b8c4', 0.12, 1.45);
+const wireMat  = metal('#92929e', 0.16, 1.35);
+
+const linkGeo = new THREE.TorusGeometry(0.11, 0.032, 10, 24);
+const chains = [
+  [-4.05, -1.0, 17, 0.0], [-4.55, -2.2, 12, 1.9], [4.1, -1.1, 14, 3.4], [4.65, -2.3, 19, 5.0],
+].map(([x, z, count, ph]) => {
+  const g = new THREE.Group();
+  for (let i = 0; i < count; i++){
+    const link = new THREE.Mesh(linkGeo, chainMat);
+    link.position.y = -i*0.23;
+    link.scale.set(0.85, 1.4, 1);
+    link.rotation.y = i % 2 ? Math.PI*0.44 : -0.1;
+    g.add(link);
+  }
+  decor.add(g);
+  return { g, x, z, ph, top: 3.55 };
+});
+
+function buildWire(box){
+  wireRig.clear();
+  const w = box.max.x - box.min.x;
+  const cx = (box.min.x + box.max.x)/2, cy = box.max.y - w*0.21 - PIVOT_Y, z = box.min.z - 0.1;
+  const at = a => new THREE.Vector3(
+    cx + Math.cos(a)*w*0.535*(1 + 0.02*Math.sin(a*5)),
+    cy + Math.sin(a)*w*0.205*(1 + 0.07*Math.sin(a*3 + 1)), z);
+  [0, Math.PI].forEach(phase => {
+    const pts = Array.from({ length: 360 }, (_, i) => {
+      const a = i/360*Math.PI*2, p = at(a), t = a*46 + phase;
+      p.x += Math.cos(a)*Math.cos(t)*0.026; p.y += Math.sin(a)*Math.cos(t)*0.026; p.z += Math.sin(t)*0.026;
+      return p;
+    });
+    wireRig.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 720, 0.015, 6, true), wireMat));
+  });
+  const barbGeo = new THREE.ConeGeometry(0.02, 0.19, 6);
+  barbGeo.translate(0, 0.095, 0);
+  for (let i = 0; i < 26; i++){
+    const node = new THREE.Group();
+    node.position.copy(at((i + 0.5)/26*Math.PI*2));
+    for (let k = 0; k < 4; k++){
+      const barb = new THREE.Mesh(barbGeo, wireMat);
+      barb.rotation.set(k % 2 ? 0.45 : -0.45, 0, k*Math.PI/2 + 0.75 + i);
+      node.add(barb);
+    }
+    wireRig.add(node);
+  }
+}
+
+function updateDecor(t, clock, s, film){
+  const enter = easeOutCubic(range(t, 0.6, 2.8));
+  const leave = film ? easeInOut(range(t, 9.0, 10.4)) : 0;
+  const body = film ? 1 - smooth(range(t, 9.4, 10.45)) : 1;
+  const lit = smooth(range(t, 0, 2.2)) * body;
+  for (const m of [chainMat, wireMat]){
+    m.color.copy(m.userData.color).multiplyScalar(body);
+    m.envMapIntensity = m.userData.env * lit;
+    m.clearcoat = Math.max(0.001, body);
+  }
+  chains.forEach(c => {
+    c.g.visible = CONFIG.chains && body > 0.01;
+    c.g.position.set(c.x, c.top + (1 - enter)*4 + leave*4, c.z);
+    c.g.rotation.z = -s*0.06 + Math.sin(clock*0.9 + c.ph)*0.025;
+    c.g.rotation.y = Math.sin(clock*0.45 + c.ph)*0.35;
+  });
+  wireRig.visible = CONFIG.wire && body > 0.01;
+  wireRig.position.copy(rig.position);
+  wireRig.rotation.copy(rig.rotation);
 }
 
 /* ============ AUDIO ============ */
@@ -1014,6 +1102,7 @@ function update(dt){
 
   const dripping = t >= 2.2 && (!film || t < 9.35);
   updateBlood(step, dripping, t);
+  updateDecor(t, clock, s, film);
   if (flow) flow.group.visible = !(film && t > 10.45);
 
   bloom.strength = 0.08;
@@ -1266,6 +1355,8 @@ async function onModel(gltf){
     rig.position.set(0, PIVOT_Y, 0); rig.rotation.set(0, 0, 0);
     toast('Efek darah gagal: ' + err.message, 8000);
   }
+
+  if (flow) buildWire(flow.box);
 
   try { await renderer.compileAsync(scene, camera); } catch {}
   setProgress(100);
